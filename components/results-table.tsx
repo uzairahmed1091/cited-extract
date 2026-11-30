@@ -25,6 +25,7 @@ const TYPE_SHORT: Record<FieldType, string> = {
   date: "Date",
   enum: "One of",
   string_list: "List",
+  table: "Table",
 };
 
 export function formatValue(value: unknown): string {

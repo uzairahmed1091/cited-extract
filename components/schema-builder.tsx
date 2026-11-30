@@ -10,6 +10,7 @@ const TYPE_LABELS: Record<FieldType, string> = {
   date: "Date",
   enum: "One of…",
   string_list: "List of text",
+  table: "Table (rows)",
 };
 
 function toKey(label: string): string {

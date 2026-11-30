@@ -12,6 +12,9 @@ const MAX_SCALE = 1.3;
 /** Paper margin on both sides together, in px. */
 const GUTTER = 40;
 const RESIZE_DELAY = 150;
+/** Badge text, in px. It shrinks with the page, but only as far as it stays visible. */
+const BADGE_SIZE = 8;
+const MIN_BADGE_SIZE = 5;
 
 export type PdfPages =
   | { status: "loading" }
@@ -198,10 +201,15 @@ export function PageView({
     if (!pages) return result;
     const viewports = new Map(pages.map((p) => [p.page, p.viewport]));
     const placeable = layout.filter((l) => viewports.has(l.page));
-    const all = highlightBoxes(placeable, listCitations(cells), (page, x, y) => {
-      const [px, py] = viewports.get(page)!.convertToViewportPoint(x, y);
-      return [px, py];
-    });
+    const all = highlightBoxes(
+      placeable,
+      listCitations(cells),
+      (page, x, y) => {
+        const [px, py] = viewports.get(page)!.convertToViewportPoint(x, y);
+        return [px, py];
+      },
+      (page) => Math.min(1, viewports.get(page)!.scale),
+    );
     for (const box of all) result.set(box.page, [...(result.get(box.page) ?? []), box]);
     return result;
   }, [pages, layout, cells]);
@@ -290,7 +298,11 @@ export function PageView({
                       key={`${box.key}-badge`}
                       aria-hidden="true"
                       className="page-badge"
-                      style={{ left, top: box.y }}
+                      style={{
+                        left,
+                        top: box.y,
+                        fontSize: Math.max(MIN_BADGE_SIZE, BADGE_SIZE * Math.min(1, p.scale)),
+                      }}
                     >
                       {number}
                     </span>

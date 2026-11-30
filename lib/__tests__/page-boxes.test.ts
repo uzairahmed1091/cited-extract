@@ -104,6 +104,13 @@ describe("highlightBoxes", () => {
     ]);
   });
 
+  it("shrinks the padding along with the page", () => {
+    const at = (shrink: number) =>
+      highlightBoxes(LAYOUT, [scalar(0, 10)], upright, () => shrink)[0];
+    expect(at(1).w).toBeCloseTo(100 + 3);
+    expect(at(0.5).w).toBeCloseTo(100 + 1.5);
+  });
+
   it("draws nothing for a span with no placed text", () => {
     expect(highlightBoxes(LAYOUT, [scalar(10, 12)], upright)).toEqual([]);
   });

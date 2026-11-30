@@ -20,7 +20,7 @@ export type HighlightBox = Rect & {
   first: boolean;
 };
 
-/** How far a box reaches past its text, in pixels. */
+/** How far a box reaches past its text, in pixels on a page at full size or larger. */
 const CELL_PAD = 1.5;
 const ROW_PAD = 2.5;
 
@@ -89,11 +89,15 @@ function spanRects(layout: PageLayout[], span: Span, toPixels: ToPixels): PageRe
  * Every highlight to draw, in the order the citations came in, which is the order they
  * stack. A row is one block per page around the cells that were located, not its whole
  * span, so it stays tight to what is actually cited.
+ *
+ * `shrink` is how far below full size a page is drawn, at most 1. Padding shrinks with it,
+ * or on a phone the rows of a table would run into each other.
  */
 export function highlightBoxes(
   layout: PageLayout[],
   citations: Citation[],
   toPixels: ToPixels,
+  shrink: (page: number) => number = () => 1,
 ): HighlightBox[] {
   const rects = new Map<string, PageRect[]>();
   const cellsByRow = new Map<string, PageRect[]>();
@@ -102,7 +106,7 @@ export function highlightBoxes(
     if (kind === "row") continue;
     const padded = spanRects(layout, span, toPixels).map((r) => ({
       page: r.page,
-      ...pad(r, CELL_PAD),
+      ...pad(r, CELL_PAD * shrink(r.page)),
     }));
     rects.set(key, padded);
     const row = rowOf(key);
@@ -118,7 +122,7 @@ export function highlightBoxes(
       key,
       pages.map((page) => ({
         page,
-        ...pad(union(parts.filter((r) => r.page === page)), ROW_PAD),
+        ...pad(union(parts.filter((r) => r.page === page)), ROW_PAD * shrink(page)),
       })),
     );
   }

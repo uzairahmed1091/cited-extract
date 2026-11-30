@@ -605,7 +605,7 @@ export function Extractor() {
               </p>
             )}
             {showCited && order.length > 0 ? (
-              <div className="order-2 -ml-1 flex w-full items-center justify-between gap-0.5 lg:order-none lg:-ml-3 lg:w-auto">
+              <div className="order-2 flex w-full items-center justify-between gap-0.5 lg:order-none lg:-ml-3 lg:w-auto">
                 <button
                   type="button"
                   onClick={() => step(-1)}

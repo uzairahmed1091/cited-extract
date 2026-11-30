@@ -149,6 +149,65 @@
     outline-offset: 1px;
   }
 
+  /* A drawn PDF page. The colours from here to .page-badge are literal, not tokens: the
+     page is white paper in both themes. */
+  .page-sheet {
+    position: relative;
+    flex-shrink: 0;
+    /* Keeps the highlights' blending between them and this page's canvas. */
+    isolation: isolate;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 10px 30px -12px rgb(0 0 0 / 0.35);
+  }
+  /* Highlights sit above the canvas the text is drawn on. Multiply puts the colour behind
+     the ink, so a solid one still reads as a highlighter and not as a cover. */
+  .page-hl {
+    position: absolute;
+    border-radius: 2px;
+    cursor: pointer;
+    mix-blend-mode: multiply;
+    background: rgb(255 232 115 / 0.55);
+    transition: background-color 0.15s, outline-color 0.15s;
+  }
+  .page-hl[data-kind="row"] {
+    background: rgb(255 232 115 / 0.38);
+  }
+  .page-hl[data-state="off"] {
+    display: none;
+  }
+  .page-hl[data-state="soft"] {
+    background: rgb(255 232 115 / 0.5);
+  }
+  .page-hl[data-state="active"],
+  .page-hl[data-state="pinned"],
+  .page-hl:hover {
+    background: #ffdc3c;
+  }
+  .page-hl[data-state="pinned"] {
+    outline: 1.5px solid #0f1317;
+    outline-offset: 1px;
+  }
+  .page-hl[data-state="frame"] {
+    background: transparent;
+    outline: 1px dashed #0f1317;
+    outline-offset: 2px;
+  }
+  .page-hl:focus-visible {
+    outline: 2px solid #0f1317;
+    outline-offset: 2px;
+  }
+  .page-badge {
+    position: absolute;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: #0f1317;
+    color: #fff;
+    font: 500 8px/1.2 var(--font-mono);
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(calc(-100% + 1px), -60%);
+  }
+
   /* A cited cell in the result pane's table. */
   .cell-btn {
     display: block;

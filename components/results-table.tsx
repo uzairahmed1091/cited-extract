@@ -491,7 +491,11 @@ export function JsonView({
   onSelectKey,
   scrollPane,
   shown,
-}: LinkedProps) {
+  pageOf,
+}: LinkedProps & {
+  /** The page an offset is on. Absent unless the document is a PDF that has pages. */
+  pageOf?: (offset: number) => number | null;
+}) {
   const rowRef = usePinnedRow(pinnedKey, scrollPane, shown);
 
   /** `id` is what the line pins. Lines without one have nothing in the document to show. */
@@ -551,7 +555,8 @@ export function JsonView({
   const valueLine = (cell: Cell, key: string, comma: string, depth: number) => {
     const cited = cell.status === "found" && cell.span !== null;
     const discarded = cell.status === "unverified" || cell.status === "invalid";
-    const cite = cited ? { quote: cell.quote } : null;
+    const page = cell.span && pageOf?.(cell.span.start);
+    const cite = cited ? { ...(page && { page }), quote: cell.quote } : null;
     return line(
       cell.key,
       <>

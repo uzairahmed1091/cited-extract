@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOwner } from "./analytics";
+import { PageView, usePdfPages } from "./page-view";
 import { SchemaBuilder } from "./schema-builder";
 import { JsonView, ResultsTable, StatsBar, StatusChip } from "./results-table";
 import { SourceView } from "./source-view";
@@ -14,7 +15,8 @@ import {
   toPlainRecord,
   type Cell,
 } from "@/lib/extract";
-import { PdfError, readPdf } from "@/lib/pdf";
+import { pageAt } from "@/lib/page-boxes";
+import { PdfError, readPdf, type PageLayout } from "@/lib/pdf";
 import type { FieldSpec } from "@/lib/schema";
 
 type RunState =
@@ -29,6 +31,31 @@ type PdfState =
   | { status: "reading"; name: string }
   | { status: "error"; message: string }
   | { status: "loaded"; name: string; pages: number; pagesRead: number; truncated: boolean };
+
+/** What the page view draws. Only usable while the document is still exactly `text`. */
+type PdfPagesSource = {
+  name: string;
+  pages: number;
+  text: string;
+  layout: PageLayout[];
+  bytes: Uint8Array;
+};
+
+const NO_CELLS: Cell[] = [];
+
+/** Tailwind's lg, where both panes fit side by side. */
+const WIDE = "(min-width: 1024px)";
+function useIsWide(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(WIDE);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
 
 export function Extractor() {
   const [sampleId, setSampleId] = useState<string | null>(DEFAULT_SAMPLE.id);
@@ -61,6 +88,10 @@ export function Extractor() {
   const [extractedText, setExtractedText] = useState("");
 
   const [pdf, setPdf] = useState<PdfState>({ status: "none" });
+  const [pdfSource, setPdfSource] = useState<PdfPagesSource | null>(null);
+  // Null until someone picks, so the default can follow the screen size.
+  const [docView, setDocView] = useState<"page" | "text" | null>(null);
+  const isWide = useIsWide();
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Only the most recent file may land: a slow first read must not overwrite a second.
@@ -81,6 +112,8 @@ export function Extractor() {
     setTab("schema");
     pdfRead.current++; // a file still being read no longer gets to replace this
     setPdf({ status: "none" });
+    setPdfSource(null);
+    setDocView(null);
     reset();
   };
 
@@ -107,6 +140,14 @@ export function Extractor() {
         pagesRead: result.pagesRead,
         truncated: result.truncated,
       });
+      setPdfSource({
+        name: file.name,
+        pages: result.pages,
+        text: result.text,
+        layout: result.layout,
+        bytes: result.bytes,
+      });
+      setDocView(null);
     } catch (err) {
       if (id !== pdfRead.current) return;
       setPdf({
@@ -175,6 +216,16 @@ export function Extractor() {
   const showCited = done !== null;
   const citedCount = done ? summarize(done.cells).found : 0;
   const sample = SAMPLES.find((s) => s.id === sampleId) ?? null;
+
+  // The layout's offsets only mean something in the exact text it was read with.
+  const pageSource = pdfSource?.text === (done ? extractedText : text) ? pdfSource : null;
+  // A full page on a phone puts its text at about 4px, so text is the default there.
+  const showPage = pageSource !== null && (docView ?? (isWide ? "page" : "text")) === "page";
+  const pdfPages = usePdfPages(
+    pageSource?.bytes ?? null,
+    pageSource?.layout.length ?? 0,
+    showPage,
+  );
 
   /**
    * Citations are numbered like footnotes, in the order a reader meets them in the
@@ -339,6 +390,8 @@ export function Extractor() {
                 onClick={() => {
                   setSampleId(null);
                   setTab("schema");
+                  // This tab is for pasting, so put the editor in front.
+                  setDocView("text");
                   reset();
                 }}
                 className={sampleTab(sampleId === null)}
@@ -412,9 +465,14 @@ export function Extractor() {
               data-pdf-note
               className="shrink-0 border-b border-rule bg-raise px-4 py-2.5 text-[13px] text-ink-2"
             >
-              <span className="font-medium text-ink">{pdf.name}</span> · {pdf.pages}{" "}
-              {pdf.pages === 1 ? "page" : "pages"}. Read in your browser — only this text is
-              sent for extraction, not the file.
+              {/* The bar below says this too, but only while the text is unedited. */}
+              {!pageSource && (
+                <>
+                  <span className="font-medium text-ink">{pdf.name}</span> · {pdf.pages}{" "}
+                  {pdf.pages === 1 ? "page" : "pages"}.{" "}
+                </>
+              )}
+              Read in your browser — only its text is sent for extraction, not the file.
               {pdf.truncated && (
                 <span className="mt-1 block text-flag">
                   Only the first {MAX_TEXT_CHARS.toLocaleString()} characters fit (through page{" "}
@@ -425,7 +483,52 @@ export function Extractor() {
             </p>
           )}
 
-          {done ? (
+          {pageSource && (
+            <div
+              data-doc-bar
+              className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-2"
+            >
+              <span className="eyebrow min-w-0 break-words text-ink-3">
+                {pageSource.name} · {pageSource.pages}{" "}
+                {pageSource.pages === 1 ? "page" : "pages"}
+                {done && ` · ${citedCount} cited`}
+              </span>
+              <div className="ml-auto flex" role="group" aria-label="Document view">
+                <button
+                  type="button"
+                  aria-pressed={showPage}
+                  onClick={() => setDocView("page")}
+                  className={`${segment(showPage)} rounded-l`}
+                >
+                  Page
+                  <span className="ml-1.5 rounded-[2px] bg-mark px-1 py-[3px] align-[1px] font-mono text-[9px] leading-none font-medium tracking-[0.08em] text-on-mark uppercase">
+                    new
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!showPage}
+                  onClick={() => setDocView("text")}
+                  className={`${segment(!showPage)} -ml-px rounded-r`}
+                >
+                  Text
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showPage ? (
+            <PageView
+              pdf={pdfPages}
+              layout={pageSource.layout}
+              cells={done?.cells ?? NO_CELLS}
+              numbers={numbers}
+              activeKey={activeKey}
+              pinnedKey={pinnedKey}
+              onHoverKey={setHoverKey}
+              onSelectKey={pinFromDocument}
+            />
+          ) : done ? (
             <SourceView
               text={extractedText}
               cells={done.cells}
@@ -443,6 +546,7 @@ export function Extractor() {
               onChange={(e) => {
                 setText(e.target.value);
                 setSampleId(null);
+                setPdfSource(null); // its positions no longer match the text
                 // The file note describes this text. Once it is emptied, or after a failed
                 // read, the note no longer describes anything.
                 if (e.target.value === "" || pdf.status === "error") setPdf({ status: "none" });
@@ -542,6 +646,7 @@ export function Extractor() {
                 type="button"
                 onClick={() => {
                   setTab("schema");
+                  setDocView("text");
                   reset();
                 }}
                 className="order-1 min-h-9 shrink-0 rounded border border-rule px-3 text-[13px] hover:border-ink"
@@ -722,6 +827,11 @@ export function Extractor() {
                         onSelectKey={pinFromRow}
                         scrollPane={sidePane}
                         shown={phonePane === "side"}
+                        pageOf={
+                          pageSource
+                            ? (offset) => pageAt(pageSource.layout, offset)
+                            : undefined
+                        }
                       />
                     )}
                   </>

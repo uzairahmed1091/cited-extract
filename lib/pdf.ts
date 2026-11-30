@@ -5,11 +5,14 @@
  * extraction — the same string that fills the editor, so a visitor can see (and fix)
  * exactly what the model will be given, and the citation offsets index into what is on
  * screen. Nothing here re-parses for rendering; see the note at the top of lib/locate.ts.
+ * Where each piece of that string sits on its page is recorded while it is being built,
+ * which is what lets the page view draw a citation without searching for it again.
  *
  * Only PDFs with a text layer work. A scan is a picture of a page and would need OCR,
  * which this does not do — it says so instead of returning an empty document.
  */
 
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { MAX_TEXT_CHARS } from "./extract";
 
 export const MAX_PDF_BYTES = 15 * 1024 * 1024;
@@ -23,6 +26,28 @@ export type PdfTextItem = {
   width: number;
   height: number;
   hasEOL: boolean;
+};
+
+/** Where `text.slice(start, end)` was drawn. Same units and origin as PdfTextItem. */
+export type PlacedItem = {
+  start: number;
+  end: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type PageText = { text: string; items: PlacedItem[] };
+
+/** One page that was read, with item offsets into the whole document's text. */
+export type PageLayout = {
+  /** From 1. */
+  page: number;
+  /** Page size at scale 1, after any rotation. */
+  width: number;
+  height: number;
+  items: PlacedItem[];
 };
 
 export type PdfText = {
@@ -51,8 +76,22 @@ export class PdfError extends Error {
   }
 }
 
+/** Moves an item along by `offset`, then cuts off whatever falls past `limit`. */
+function placeItem(item: PlacedItem, offset: number, limit = Infinity): PlacedItem | null {
+  const start = item.start + offset;
+  const end = Math.min(item.end + offset, limit);
+  if (end <= start) return null;
+  // Cut the width in step, or the part that is left would be drawn too wide.
+  const width = item.width * ((end - start) / (item.end - item.start));
+  return { ...item, start, end, width };
+}
+
+const isPlaced = (item: PlacedItem | null): item is PlacedItem => item !== null;
+
 type Line = {
   text: string;
+  /** Offsets into `text`. */
+  items: PlacedItem[];
   y: number;
   height: number;
   left: number;
@@ -80,10 +119,14 @@ type Line = {
  *
  * Drawing order is trusted rather than re-sorting by position, because sorting by
  * position merges the lines of side-by-side columns into each other.
+ *
+ * Every step above moves offsets, so each one carries the placed items along with it. The
+ * gaps and breaks added between items belong to no item.
  */
-export function pageToText(items: PdfTextItem[]): string {
+export function pageToText(items: PdfTextItem[]): PageText {
   const lines: Line[] = [];
   let text = "";
+  let placed: PlacedItem[] = [];
   let y = 0;
   let height = 0;
   let left = 0;
@@ -100,6 +143,7 @@ export function pageToText(items: PdfTextItem[]): string {
       const unit = Math.max(prev?.height ?? 0, height, 1);
       lines.push({
         text: done,
+        items: placed.map((item) => placeItem(item, 0, done.length)).filter(isPlaced),
         y,
         height,
         left,
@@ -110,6 +154,7 @@ export function pageToText(items: PdfTextItem[]): string {
       });
     }
     text = "";
+    placed = [];
     height = 0;
     spaced = false;
     charWidth = 0;
@@ -133,17 +178,26 @@ export function pageToText(items: PdfTextItem[]): string {
       height = Math.max(height, item.height);
       right = item.x + item.width;
       if (item.width > 0) charWidth = item.width / str.length;
+      placed.push({
+        start: text.length,
+        end: text.length + str.length,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+      });
       text += str;
     }
     if (item.hasEOL) flush();
   }
   flush();
 
-  if (lines.length === 0) return "";
+  if (lines.length === 0) return { text: "", items: [] };
   const pageLeft = Math.min(...lines.map((l) => l.left));
   const measure = Math.max(...lines.map((l) => l.right)) - pageLeft;
 
   let out = "";
+  const outItems: PlacedItem[] = [];
   lines.forEach((line, i) => {
     if (i > 0) {
       const prev = lines[i - 1];
@@ -155,9 +209,10 @@ export function pageToText(items: PdfTextItem[]): string {
         prev.right - pageLeft >= measure * 0.9;
       out += line.blockStart ? "\n\n" : wrapped ? " " : "\n";
     }
+    outItems.push(...line.items.map((item) => placeItem(item, out.length)).filter(isPlaced));
     out += line.text;
   });
-  return out;
+  return { text: out, items: outItems };
 }
 
 /**
@@ -168,81 +223,111 @@ export function pageToText(items: PdfTextItem[]): string {
  * that runs across a page break still locates, because matching collapses whitespace.
  */
 export function joinPages(
-  pageTexts: string[],
-  totalPages: number = pageTexts.length,
+  pages: Array<PageText & { width: number; height: number }>,
+  totalPages: number = pages.length,
   limit: number = MAX_TEXT_CHARS,
-): PdfText {
+): PdfText & { layout: PageLayout[] } {
   let text = "";
   let pagesRead = 0;
   let truncated = false;
+  const layout: PageLayout[] = [];
 
-  for (const page of pageTexts) {
-    if (page.trim() !== "") {
-      const next = text === "" ? page : `${text}\n\n${page}`;
-      if (next.length > limit) {
-        text = next.slice(0, limit);
-        truncated = true;
-        pagesRead++;
-        break;
-      }
-      text = next;
-    }
+  for (const { text: page, items, width, height } of pages) {
     pagesRead++;
+    if (page.trim() === "") {
+      layout.push({ page: pagesRead, width, height, items: [] });
+      continue;
+    }
+
+    const offset = text === "" ? 0 : text.length + 2;
+    const next = text === "" ? page : `${text}\n\n${page}`;
+    layout.push({
+      page: pagesRead,
+      width,
+      height,
+      items: items.map((item) => placeItem(item, offset, limit)).filter(isPlaced),
+    });
+    if (next.length > limit) {
+      text = next.slice(0, limit);
+      truncated = true;
+      break;
+    }
+    text = next;
   }
 
   if (pagesRead < totalPages) truncated = true;
-  return { text, pages: totalPages, pagesRead, truncated };
+  return { text, pages: totalPages, pagesRead, truncated, layout };
 }
 
-/** Browser only: loads pdf.js on first use, so a visitor who never uploads never pays for it. */
-export async function readPdf(file: File): Promise<PdfText> {
-  const named = /\.pdf$/i.test(file.name);
-  if (file.type !== "application/pdf" && !named) throw new PdfError("not_pdf");
-  if (file.size > MAX_PDF_BYTES) throw new PdfError("too_large");
+/**
+ * An open document to text. Split out of readPdf() because the sample's text has to come
+ * from exactly this code, in Node as well as in the browser: the cache key hashes it.
+ */
+export async function readDocument(
+  pdf: PDFDocumentProxy,
+): Promise<PdfText & { layout: PageLayout[] }> {
+  const pages: Array<PageText & { width: number; height: number }> = [];
+  let chars = 0;
 
-  const data = new Uint8Array(await file.arrayBuffer());
-  // "%PDF-" may sit a little way in; the spec allows leading bytes.
-  const head = String.fromCharCode(...data.subarray(0, 1024));
-  if (!head.includes("%PDF-")) throw new PdfError("not_pdf");
+  // Stop once the limit is passed: the rest would be cut off anyway.
+  for (let n = 1; n <= pdf.numPages && chars <= MAX_TEXT_CHARS; n++) {
+    const page = await pdf.getPage(n);
+    const content = await page.getTextContent();
+    const items: PdfTextItem[] = [];
+    for (const item of content.items) {
+      if (!("str" in item)) continue; // marked-content markers carry no text
+      items.push({
+        str: item.str,
+        x: item.transform[4],
+        y: item.transform[5],
+        width: item.width,
+        height: item.height,
+        hasEOL: item.hasEOL,
+      });
+    }
+    const { width, height } = page.getViewport({ scale: 1 });
+    const result = pageToText(items);
+    pages.push({ ...result, width, height });
+    chars += result.text.length + 2;
+    page.cleanup();
+  }
 
+  return joinPages(pages, pdf.numPages);
+}
+
+/** Browser only: loads pdf.js on first use, so a visitor without a PDF never pays for it. */
+export async function loadPdfjs() {
   // The legacy build is the one that runs on browsers a couple of years old.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
     import.meta.url,
   ).toString();
+  return pdfjs;
+}
 
-  const task = pdfjs.getDocument({ data });
+/** What readPdf() returns: the text, where it sits, and the file for drawing the pages. */
+export type PdfFile = PdfText & { layout: PageLayout[]; bytes: Uint8Array };
+
+/** Browser only. */
+export async function readPdf(file: File): Promise<PdfFile> {
+  const named = /\.pdf$/i.test(file.name);
+  if (file.type !== "application/pdf" && !named) throw new PdfError("not_pdf");
+  if (file.size > MAX_PDF_BYTES) throw new PdfError("too_large");
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // "%PDF-" may sit a little way in; the spec allows leading bytes.
+  const head = String.fromCharCode(...bytes.subarray(0, 1024));
+  if (!head.includes("%PDF-")) throw new PdfError("not_pdf");
+
+  const pdfjs = await loadPdfjs();
+  // A copy, because pdf.js may hand the buffer it is given over to its worker, which would
+  // leave nothing here to draw the pages from.
+  const task = pdfjs.getDocument({ data: bytes.slice() });
   try {
-    const pdf = await task.promise;
-    const pageTexts: string[] = [];
-    let chars = 0;
-
-    // Stop once the limit is passed: the rest would be cut off anyway.
-    for (let n = 1; n <= pdf.numPages && chars <= MAX_TEXT_CHARS; n++) {
-      const page = await pdf.getPage(n);
-      const content = await page.getTextContent();
-      const items: PdfTextItem[] = [];
-      for (const item of content.items) {
-        if (!("str" in item)) continue; // marked-content markers carry no text
-        items.push({
-          str: item.str,
-          x: item.transform[4],
-          y: item.transform[5],
-          width: item.width,
-          height: item.height,
-          hasEOL: item.hasEOL,
-        });
-      }
-      const text = pageToText(items);
-      pageTexts.push(text);
-      chars += text.length + 2;
-      page.cleanup();
-    }
-
-    const result = joinPages(pageTexts, pdf.numPages);
+    const result = await readDocument(await task.promise);
     if (result.text.trim() === "") throw new PdfError("no_text");
-    return result;
+    return { ...result, bytes };
   } catch (err) {
     if (err instanceof PdfError) throw err;
     const name = err instanceof Error ? err.name : "";

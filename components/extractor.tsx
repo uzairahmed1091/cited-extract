@@ -3,11 +3,17 @@
 import { useMemo, useRef, useState } from "react";
 import { isOwner } from "./analytics";
 import { SchemaBuilder } from "./schema-builder";
-import { JsonView, ResultsTable, StatsBar, StatusChip, formatValue } from "./results-table";
+import { JsonView, ResultsTable, StatsBar, StatusChip } from "./results-table";
 import { SourceView } from "./source-view";
 import { DEFAULT_SAMPLE, SAMPLES } from "@/lib/samples";
-import { DEMO_MODEL, MAX_TEXT_CHARS, toPlainRecord, type Cell } from "@/lib/extract";
-import { citationOrder, type Span } from "@/lib/locate";
+import { describeCitation, numberCitations, rowOf } from "@/lib/citations";
+import {
+  DEMO_MODEL,
+  MAX_TEXT_CHARS,
+  summarize,
+  toPlainRecord,
+  type Cell,
+} from "@/lib/extract";
 import { PdfError, readPdf } from "@/lib/pdf";
 import type { FieldSpec } from "@/lib/schema";
 
@@ -167,23 +173,20 @@ export function Extractor() {
 
   const done = run.status === "done" ? run : null;
   const showCited = done !== null;
-  const citedCount = done?.cells.filter((c) => c.status === "found" && c.span).length ?? 0;
+  const citedCount = done ? summarize(done.cells).found : 0;
   const sample = SAMPLES.find((s) => s.id === sampleId) ?? null;
 
   /**
    * Citations are numbered like footnotes, in the order a reader meets them in the
    * document. The same number sits on the highlight and on its row, and the stepper
-   * walks them in this order.
+   * walks them in this order, a table one row at a time.
    */
-  const order = useMemo(() => {
-    if (run.status !== "done") return [];
-    const citations = run.cells
-      .filter((c): c is Cell & { span: Span } => c.status === "found" && c.span !== null)
-      .map((c) => ({ key: c.key, span: c.span }));
-    return citationOrder(extractedText, citations);
-  }, [run, extractedText]);
-  const numbers = useMemo(() => new Map(order.map((key, i) => [key, i + 1])), [order]);
-  const position = pinnedKey ? order.indexOf(pinnedKey) : -1;
+  const { order, numbers } = useMemo(
+    () => numberCitations(extractedText, run.status === "done" ? run.cells : []),
+    [run, extractedText],
+  );
+  // With a cell pinned, the stepper stands on that cell's row.
+  const position = pinnedKey ? order.indexOf(rowOf(pinnedKey) ?? pinnedKey) : -1;
 
   // A pin made from the document or the stepper has to land somewhere visible, so it
   // brings the Result tab forward. A pin made from a row is already there.
@@ -192,14 +195,14 @@ export function Extractor() {
     if (key) setTab("result");
   };
   // On a phone, tapping a row flips to the document at its source. The reverse does not
-  // flip: tapping a highlight keeps you reading, and a strip above the document footer
-  // says which field it is.
+  // flip: tapping a highlight keeps you reading, and the document footer says which value
+  // it is.
   const pinFromRow = (key: string | null) => {
     setPinnedKey(key);
     if (key) setPhonePane("document");
   };
-  const pinnedCell = pinnedKey && done ? done.cells.find((c) => c.key === pinnedKey) : undefined;
-  const pinnedLabel = pinnedKey ? fields.find((f) => f.key === pinnedKey)?.label || pinnedKey : "";
+  const label =
+    activeKey && done ? describeCitation(activeKey, done.cells, fields, numbers) : null;
   const step = (delta: 1 | -1) => {
     if (order.length === 0) return;
     const next =
@@ -451,17 +454,27 @@ export function Extractor() {
             />
           )}
 
-          {pinnedCell && numbers.has(pinnedCell.key) && (
-            <p className="flex shrink-0 items-baseline gap-2 border-t border-rule bg-raise px-4 py-2.5 text-[13px] lg:hidden">
-              <span className="cite-tag">{numbers.get(pinnedCell.key)}</span>
-              <span className="shrink-0 font-medium">{pinnedLabel}</span>
-              <span className="min-w-0 truncate font-mono">{formatValue(pinnedCell.value)}</span>
-            </p>
-          )}
-
-          <footer className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rule py-1.5 pr-3 pl-4">
+          {/* On a phone the label comes first and wraps in full, then the stepper takes
+              the whole width. On desktop it is one line and the label truncates. */}
+          <footer className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rule py-1.5 pr-3 pl-4 lg:flex-nowrap">
+            {showCited && order.length > 0 && (
+              <p
+                data-pinned-label
+                className="min-w-0 flex-1 font-mono text-xs leading-normal break-words text-ink-2 lg:order-1 lg:truncate"
+              >
+                {label ? (
+                  <>
+                    {label.number && <span className="cite-tag mr-1.5">{label.number}</span>}
+                    <span className="font-medium text-ink">{label.name}</span> = {label.value}
+                    {pinnedKey && " · pinned"}
+                  </>
+                ) : (
+                  "Hover or click a value, a cell, or a highlight on the page."
+                )}
+              </p>
+            )}
             {showCited && order.length > 0 ? (
-              <div className="-ml-3 flex items-center gap-0.5">
+              <div className="order-2 -ml-1 flex w-full items-center justify-between gap-0.5 lg:order-none lg:-ml-3 lg:w-auto">
                 <button
                   type="button"
                   onClick={() => step(-1)}
@@ -482,10 +495,9 @@ export function Extractor() {
                     <path d="M10 3.5L5.5 8l4.5 4.5" />
                   </svg>
                 </button>
-                <span className="eyebrow min-w-[132px] text-center text-ink-2" aria-live="polite">
-                  {position < 0
-                    ? `${citedCount} cited ${citedCount === 1 ? "span" : "spans"}`
-                    : `Citation ${position + 1} of ${order.length}`}
+                <span className="eyebrow min-w-14 text-center text-ink-2" aria-live="polite">
+                  <span className="sr-only">Citation </span>
+                  {position < 0 ? "–" : position + 1} / {order.length}
                 </span>
                 <button
                   type="button"
@@ -532,7 +544,7 @@ export function Extractor() {
                   setTab("schema");
                   reset();
                 }}
-                className="min-h-9 rounded border border-rule px-3 text-[13px] hover:border-ink"
+                className="order-1 min-h-9 shrink-0 rounded border border-rule px-3 text-[13px] hover:border-ink"
               >
                 Edit text
               </button>
@@ -661,6 +673,7 @@ export function Extractor() {
                             <button
                               type="button"
                               onClick={copyJson}
+                              title="Copies the plain values, without the citations"
                               className={`${segment(false)} rounded`}
                             >
                               {copied ? "Copied" : "Copy"}

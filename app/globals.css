@@ -23,6 +23,7 @@
   --color-mark-deep: #eec600; /* a cited span, hovered or pinned */
   --color-flag: #b8253a;      /* rejected value */
   --color-warn: #8a5a00;      /* approaching a hard limit */
+  --color-ok: #1f6b45;        /* an arithmetic check that passed */
 
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
@@ -51,6 +52,7 @@
     --color-mark-deep: #ffe873;
     --color-flag: #ff8091;
     --color-warn: #e3a93c;
+    --color-ok: #6fd3a0;
     --panel-shadow: none;
   }
 
@@ -105,6 +107,65 @@
   .cite[data-pinned="true"] {
     outline: 1.5px solid var(--color-ink);
     outline-offset: 1px;
+  }
+
+  /* A table row in the text view. At rest it is one quiet block. Focused, it becomes a
+     frame and hands the colour over to the cells inside it. */
+  .cite-row {
+    background: color-mix(in srgb, var(--color-mark-soft) 70%, transparent);
+    color: var(--color-mark-ink);
+    position: relative;
+    border-radius: 2px;
+    padding: 1px;
+    cursor: pointer;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .cite-row[data-state="frame"] {
+    background: transparent;
+    color: var(--color-ink);
+    outline: 1px dashed var(--color-ink);
+    outline-offset: 2px;
+  }
+  .cite-cell {
+    background: transparent;
+    color: inherit;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .cite-cell[data-state="soft"] {
+    background: var(--color-mark-soft);
+    color: var(--color-mark-ink);
+  }
+  .cite-cell[data-state="active"],
+  .cite-cell[data-state="pinned"] {
+    background: var(--color-mark-deep);
+    color: var(--color-on-mark);
+  }
+  .cite-cell[data-state="pinned"] {
+    outline: 1.5px solid var(--color-ink);
+    outline-offset: 1px;
+  }
+
+  /* A cited cell in the result pane's table. */
+  .cell-btn {
+    display: block;
+    width: 100%;
+    padding: 5px 4px;
+    border-radius: 3px;
+    text-align: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .cell-btn:hover,
+  .cell-btn[data-active="true"] {
+    background: var(--color-mark-deep);
+    color: var(--color-on-mark);
+  }
+  .cell-btn[data-pinned="true"] {
+    box-shadow: inset 0 0 0 1.5px var(--color-on-mark);
   }
 
   /* Footnote number on a cited span. Absolutely positioned on the corner so it never

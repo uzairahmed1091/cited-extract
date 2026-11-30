@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
-import type { Cell, CellStatus } from "@/lib/extract";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { checkTable, type TableCheck } from "@/lib/checks";
+import { rowOf } from "@/lib/citations";
+import {
+  columnKey,
+  rowKey,
+  summarize,
+  verifiedRows,
+  type Cell,
+  type CellStatus,
+  type TableRow,
+} from "@/lib/extract";
+import { formatValue } from "@/lib/format";
 import type { FieldSpec, FieldType } from "@/lib/schema";
 import { scrollPaneTo } from "@/lib/scroll";
 
@@ -28,12 +39,6 @@ const TYPE_SHORT: Record<FieldType, string> = {
   table: "Table",
 };
 
-export function formatValue(value: unknown): string {
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  return String(value);
-}
-
 export function StatusChip({ status, label }: { status: CellStatus; label?: string }) {
   const tone =
     status === "found"
@@ -50,8 +55,8 @@ export function StatusChip({ status, label }: { status: CellStatus; label?: stri
 
 type LinkedProps = {
   cells: Cell[];
-  /** Footnote number per field key, matching the numbers on the document's highlights. */
-  numbers: Map<string, number>;
+  /** Footnote number per field and row key, matching the numbers on the highlights. */
+  numbers: Map<string, string>;
   activeKey: string | null;
   pinnedKey: string | null;
   onHoverKey: (key: string | null) => void;
@@ -87,6 +92,247 @@ function usePinnedRow(
   };
 }
 
+type RowRef = (key: string) => (el: HTMLElement | null) => void;
+
+const DISCARDED_ROW = "This row is not in the document. Discarded.";
+
+function TableCellValue({ cell, row }: { cell: Cell; row: TableRow }) {
+  if (cell.status === "not_found") {
+    return (
+      <span className="block px-1 py-[5px] text-ink-3">
+        <span className="inline-block rounded-[2px] border border-dashed border-ink-3 px-[3px] py-0.5 text-[9px] leading-none font-medium tracking-[0.06em] whitespace-nowrap uppercase">
+          not found
+        </span>
+      </span>
+    );
+  }
+  const why =
+    row.status === "unverified"
+      ? DISCARDED_ROW
+      : cell.status === "unverified"
+        ? "The quote for this value is not in this row. Discarded."
+        : "This value does not match the declared type. Discarded.";
+  return (
+    <del className="block px-1 py-[5px] text-flag line-through" title={why}>
+      {formatValue(cell.rejected?.value, cell.rejected?.quote)}
+    </del>
+  );
+}
+
+function CheckLine({ check, rowNumber }: { check: TableCheck; rowNumber: (i: number) => string }) {
+  const money = (n: number) =>
+    n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const figure = "font-mono text-ink";
+
+  return (
+    <li className="flex items-start gap-1.5">
+      <svg
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        role="img"
+        aria-label={check.ok ? "Passed:" : "Failed:"}
+        className={`mt-0.5 shrink-0 ${check.ok ? "text-ok" : "text-flag"}`}
+      >
+        <path d={check.ok ? "M20 6L9 17l-5-5" : "M6 6l12 12M18 6L6 18"} />
+      </svg>
+      {check.kind === "product" ? (
+        <span>
+          {check.quantity} × {check.unitPrice} = {check.amount} on{" "}
+          <span className={figure}>
+            {check.matched} of {check.total}
+          </span>{" "}
+          rows
+          {!check.ok && (
+            <span className="text-flag"> · differs on {check.failed.map(rowNumber).join(", ")}</span>
+          )}
+        </span>
+      ) : (
+        <span>
+          amounts add up to {check.subtotalKey}: <span className={figure}>{money(check.sum)}</span>{" "}
+          {check.ok ? "=" : "≠"} <span className={figure}>{money(check.subtotal)}</span>
+        </span>
+      )}
+    </li>
+  );
+}
+
+function TableField({
+  cell,
+  cells,
+  spec,
+  numbers,
+  activeKey,
+  pinnedKey,
+  onHoverKey,
+  onSelectKey,
+  rowRef,
+}: Omit<LinkedProps, "scrollPane" | "shown"> & {
+  cell: Cell;
+  spec: FieldSpec | undefined;
+  rowRef: RowRef;
+}) {
+  const columns = spec?.columns ?? [];
+  const verified = verifiedRows(cell);
+  const discarded = (cell.rows ?? []).filter((r) => r.status === "unverified");
+  const inRows = verified.flatMap((r) => r.cells);
+  const cited = inRows.filter((c) => c.status === "found").length;
+  const checks = checkTable(cell, cells);
+  const number = numbers.get(cell.key);
+  const isNumber = new Set(columns.filter((c) => c.type === "number").map((c) => c.key));
+  const align = (key: string) => (isNumber.has(key) ? "text-right" : "text-left");
+  const focusRow = rowOf(activeKey);
+
+  return (
+    <div className="px-3 py-3">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <span className="text-sm font-medium tracking-tight">
+          {number !== undefined && (
+            <span className="cite-tag mr-2 align-[1px]" aria-label={`Citation ${number}`}>
+              {number}
+            </span>
+          )}
+          {cell.key}
+          <span className="eyebrow ml-2 font-normal text-ink-3">
+            Table · {verified.length} {verified.length === 1 ? "row" : "rows"}
+          </span>
+        </span>
+        {verified.length > 0 ? (
+          <StatusChip status="found" label={`${cited} / ${inRows.length} cited`} />
+        ) : (
+          <StatusChip status={cell.status} />
+        )}
+      </div>
+
+      {/* relative: the sr-only header inside is absolutely positioned and would otherwise
+          escape this box's clipping and widen the pane. */}
+      <div className="relative overflow-x-auto rounded border border-rule">
+        <table
+          data-table={cell.key}
+          className="w-full min-w-[440px] border-collapse font-mono text-[12.5px] leading-[1.35]"
+        >
+          <thead>
+            <tr className="border-b border-rule bg-raise text-[10px] leading-none text-ink-3">
+              <th className="px-1.5 py-2">
+                <span className="sr-only">Row</span>
+              </th>
+              {columns.map((c) => (
+                <th
+                  key={c.key}
+                  scope="col"
+                  className={`px-1.5 py-2 align-top font-medium whitespace-nowrap ${align(c.key)}`}
+                >
+                  <span className="tracking-[0.06em] uppercase">{c.key}</span>
+                  <span className="mt-[3px] block font-normal">{TYPE_SHORT[c.type]}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-rule">
+            {verified.map((row) => {
+              const id = rowKey(cell.key, row.index);
+              const rowPinned = pinnedKey === id;
+              const rowNumber = numbers.get(id);
+              return (
+                <tr
+                  key={id}
+                  data-focus={focusRow === id}
+                  className={`align-top ${focusRow === id ? "bg-raise" : ""}`}
+                >
+                  <td className="p-0.5">
+                    <button
+                      type="button"
+                      ref={rowRef(id)}
+                      aria-pressed={rowPinned}
+                      aria-label={`Row ${rowNumber}`}
+                      onMouseEnter={() => onHoverKey(id)}
+                      onMouseLeave={() => onHoverKey(null)}
+                      onClick={() => onSelectKey(rowPinned ? null : id)}
+                      className="cursor-pointer rounded-[3px] px-0.5 py-1"
+                    >
+                      <span
+                        className={`cite-tag min-w-[26px] ${
+                          rowPinned ? "outline-[1.5px] outline-offset-1 outline-ink" : ""
+                        }`}
+                      >
+                        {rowNumber}
+                      </span>
+                    </button>
+                  </td>
+                  {row.cells.map((c) => {
+                    const isPinned = pinnedKey === c.key;
+                    return (
+                      <td key={c.key} className={`p-0.5 ${align(columnKey(c))}`}>
+                        {c.status === "found" ? (
+                          <button
+                            type="button"
+                            ref={rowRef(c.key)}
+                            data-cell={c.key}
+                            data-active={activeKey === c.key || activeKey === id}
+                            data-pinned={isPinned}
+                            aria-pressed={isPinned}
+                            onMouseEnter={() => onHoverKey(c.key)}
+                            onMouseLeave={() => onHoverKey(null)}
+                            onClick={() => onSelectKey(isPinned ? null : c.key)}
+                            className="cell-btn"
+                          >
+                            {formatValue(c.value, c.quote)}
+                          </button>
+                        ) : (
+                          <TableCellValue cell={c} row={row} />
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            {discarded.map((row) => (
+              <tr key={rowKey(cell.key, row.index)} data-discarded className="align-top">
+                <td className="p-0.5 text-center text-flag" title={DISCARDED_ROW}>
+                  <span className="sr-only">Discarded row</span>
+                  <span className="block py-[5px]" aria-hidden="true">
+                    ×
+                  </span>
+                </td>
+                {row.cells.map((c) => (
+                  <td key={c.key} className={`p-0.5 ${align(columnKey(c))}`}>
+                    <TableCellValue cell={c} row={row} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {cell.truncatedRows !== undefined && (
+        <p className="mt-2 text-xs text-flag">
+          Only the first {cell.rows?.length} rows were kept. {cell.truncatedRows} more{" "}
+          {cell.truncatedRows === 1 ? "was" : "were"} dropped.
+        </p>
+      )}
+
+      {checks.length > 0 && (
+        <ul data-checks className="mt-2.5 flex flex-col gap-1 text-xs text-ink-2">
+          {checks.map((check) => (
+            <CheckLine
+              key={check.kind}
+              check={check}
+              rowNumber={(i) => numbers.get(rowKey(cell.key, i)) ?? String(i + 1)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function ResultsTable({
   cells,
   fields,
@@ -111,6 +357,24 @@ export function ResultsTable({
         const citable = cell.status === "found" && cell.span !== null;
         const spec = specs.get(cell.key);
         const number = numbers.get(cell.key);
+
+        if (cell.rows) {
+          return (
+            <li key={cell.key} className="border-t border-rule py-1">
+              <TableField
+                cell={cell}
+                cells={cells}
+                spec={spec}
+                numbers={numbers}
+                activeKey={activeKey}
+                pinnedKey={pinnedKey}
+                onHoverKey={onHoverKey}
+                onSelectKey={onSelectKey}
+                rowRef={rowRef}
+              />
+            </li>
+          );
+        }
 
         const heading = (
           <span className="flex items-baseline justify-between gap-3">
@@ -153,7 +417,7 @@ export function ResultsTable({
               >
                 {heading}
                 <span className="mt-1.5 block font-mono text-[15px] font-medium break-words">
-                  {formatValue(cell.value)}
+                  {formatValue(cell.value, cell.quote)}
                 </span>
                 {cell.quote && (
                   <span className="mt-1.5 block text-[12.5px] leading-[1.7]">
@@ -170,7 +434,7 @@ export function ResultsTable({
                 {cell.status === "found" && (
                   <>
                     <p className="mt-1.5 font-mono text-[15px] font-medium break-words">
-                      {formatValue(cell.value)}
+                      {formatValue(cell.value, cell.quote)}
                     </p>
                     {cell.quote && (
                       <p className="mt-1.5 text-[12.5px] leading-[1.7]">
@@ -186,7 +450,7 @@ export function ResultsTable({
 
                 {cell.status === "not_found" && (
                   <p className="mt-1.5 text-[12.5px] text-ink-2">
-                    The document doesn&apos;t state this.
+                    The document never states it.
                   </p>
                 )}
 
@@ -211,10 +475,12 @@ export function ResultsTable({
   );
 }
 
+const INDENT = ["", "pl-4", "pl-8"];
+
 /**
- * The same result as the JSON a caller would receive: one key per field, typed values,
- * null for anything not found or discarded. Cited lines are linked to the document
- * exactly like table rows.
+ * The result as JSON with its citations: a value and where it came from, one per field and
+ * one per table cell, and null for anything not found or discarded. Cited lines are linked
+ * to the document exactly like result rows. Copy gives the plain values on their own.
  */
 export function JsonView({
   cells,
@@ -227,7 +493,139 @@ export function JsonView({
   shown,
 }: LinkedProps) {
   const rowRef = usePinnedRow(pinnedKey, scrollPane, shown);
-  const lineBase = "flex w-full items-baseline gap-2 rounded border px-2.5 py-[3px] text-left";
+
+  /** `id` is what the line pins. Lines without one have nothing in the document to show. */
+  const line = (
+    key: string,
+    content: ReactNode,
+    {
+      id,
+      depth = 0,
+      tag,
+      note,
+    }: { id?: string; depth?: number; tag?: string; note?: ReactNode } = {},
+  ) => {
+    const base =
+      "flex w-full items-baseline gap-2 rounded border px-2.5 py-[3px] text-left";
+    const inner = (
+      <>
+        {tag !== undefined ? (
+          <span className="cite-tag min-w-[26px]" aria-label={`Citation ${tag}`}>
+            {tag}
+          </span>
+        ) : (
+          <span className="w-[26px] shrink-0" />
+        )}
+        <span className={`min-w-0 flex-1 break-words ${INDENT[depth]}`}>{content}</span>
+        {note}
+      </>
+    );
+    if (!id) {
+      return (
+        <div key={key} className={`${base} border-transparent`}>
+          {inner}
+        </div>
+      );
+    }
+    const isPinned = pinnedKey === id;
+    return (
+      <button
+        key={key}
+        type="button"
+        ref={rowRef(id)}
+        aria-pressed={isPinned}
+        onMouseEnter={() => onHoverKey(id)}
+        onMouseLeave={() => onHoverKey(null)}
+        onClick={() => onSelectKey(isPinned ? null : id)}
+        className={`${base} cursor-pointer transition-colors hover:bg-paper ${
+          isPinned ? "border-ink" : "border-transparent"
+        } ${activeKey === id ? "bg-paper" : ""}`}
+      >
+        {inner}
+      </button>
+    );
+  };
+
+  const name = (key: string) => <span className="text-ink-3">{JSON.stringify(key)}: </span>;
+
+  const valueLine = (cell: Cell, key: string, comma: string, depth: number) => {
+    const cited = cell.status === "found" && cell.span !== null;
+    const discarded = cell.status === "unverified" || cell.status === "invalid";
+    const cite = cited ? { quote: cell.quote } : null;
+    return line(
+      cell.key,
+      <>
+        {name(key)}
+        <span className="text-ink-3">{'{ "value": '}</span>
+        <span className={cited ? "" : "text-ink-3"}>{JSON.stringify(cell.value)}</span>
+        <span className="text-ink-3">{', "cite": '}</span>
+        <span className={cited ? "" : "text-ink-3"}>
+          {cite
+            ? `{ ${Object.entries(cite)
+                .map(([k, v]) => `"${k}": ${JSON.stringify(v)}`)
+                .join(", ")} }`
+            : "null"}
+        </span>
+        <span className="text-ink-3">{` }${comma}`}</span>
+      </>,
+      {
+        id: cited ? cell.key : undefined,
+        depth,
+        tag: numbers.get(cell.key),
+        note: discarded && <StatusChip status={cell.status} label="discarded" />,
+      },
+    );
+  };
+
+  const tableLines = (cell: Cell, comma: string) => {
+    const rows = verifiedRows(cell);
+    const dropped = (cell.rows?.length ?? 0) - rows.length;
+    const note = dropped > 0 && (
+      <StatusChip
+        status="unverified"
+        label={`${dropped} ${dropped === 1 ? "row" : "rows"} discarded`}
+      />
+    );
+    if (rows.length === 0) {
+      return line(
+        cell.key,
+        <>
+          {name(cell.key)}
+          <span className="text-ink-3">null{comma}</span>
+        </>,
+        { note },
+      );
+    }
+    return [
+      line(
+        cell.key,
+        <>
+          {name(cell.key)}
+          <span className="text-ink-3">[</span>
+        </>,
+        { note },
+      ),
+      ...rows.flatMap((row, r) => {
+        const id = rowKey(cell.key, row.index);
+        return [
+          line(id, <span className="text-ink-3">{"{"}</span>, {
+            id,
+            depth: 1,
+            tag: numbers.get(id),
+          }),
+          ...row.cells.map((c, i) =>
+            valueLine(c, columnKey(c), i < row.cells.length - 1 ? "," : "", 2),
+          ),
+          line(
+            `${id}-end`,
+            <span className="text-ink-3">{r < rows.length - 1 ? "}," : "}"}</span>,
+            { depth: 1 },
+          ),
+        ];
+      }),
+      line(`${cell.key}-end`, <span className="text-ink-3">]{comma}</span>),
+    ];
+  };
 
   return (
     <div
@@ -236,54 +634,8 @@ export function JsonView({
     >
       <span className="px-[11px] text-ink-3">{"{"}</span>
       {cells.map((cell, i) => {
-        const isActive = activeKey === cell.key;
-        const isPinned = pinnedKey === cell.key;
-        const citable = cell.status === "found" && cell.span !== null;
-        const found = cell.status === "found";
-        const discarded = cell.status === "unverified" || cell.status === "invalid";
-        const number = numbers.get(cell.key);
         const comma = i < cells.length - 1 ? "," : "";
-
-        const body = (
-          <>
-            {number !== undefined ? (
-              <span className="cite-tag" aria-label={`Citation ${number}`}>
-                {number}
-              </span>
-            ) : (
-              <span className="w-[18px] shrink-0" />
-            )}
-            <span className="min-w-0 flex-1 break-words">
-              <span className="text-ink-3">{JSON.stringify(cell.key)}:</span>{" "}
-              <span className={found ? "" : "text-ink-3"}>
-                {found ? JSON.stringify(cell.value) : "null"}
-              </span>
-              <span className="text-ink-3">{comma}</span>
-            </span>
-            {discarded && <StatusChip status={cell.status} label="discarded" />}
-          </>
-        );
-
-        return citable ? (
-          <button
-            key={cell.key}
-            type="button"
-            ref={rowRef(cell.key)}
-            aria-pressed={isPinned}
-            onMouseEnter={() => onHoverKey(cell.key)}
-            onMouseLeave={() => onHoverKey(null)}
-            onClick={() => onSelectKey(isPinned ? null : cell.key)}
-            className={`${lineBase} cursor-pointer transition-colors hover:bg-paper ${
-              isPinned ? "border-ink" : "border-transparent"
-            } ${isActive ? "bg-paper" : ""}`}
-          >
-            {body}
-          </button>
-        ) : (
-          <div key={cell.key} className={`${lineBase} border-transparent`}>
-            {body}
-          </div>
-        );
+        return cell.rows ? tableLines(cell, comma) : valueLine(cell, cell.key, comma, 0);
       })}
       <span className="px-[11px] text-ink-3">{"}"}</span>
     </div>
@@ -291,10 +643,11 @@ export function JsonView({
 }
 
 export function StatsBar({ cells }: { cells: Cell[] }) {
-  const counts = cells.reduce<Record<string, number>>((acc, c) => {
-    acc[c.status] = (acc[c.status] ?? 0) + 1;
-    return acc;
-  }, {});
+  const counts = summarize(cells);
+  const tableCells = cells.reduce(
+    (sum, c) => sum + (c.rows ?? []).reduce((n, row) => n + row.cells.length, 0),
+    0,
+  );
 
   const items: Array<[CellStatus, string, string]> = [
     ["found", "cited", "bg-mark"],
@@ -319,6 +672,9 @@ export function StatsBar({ cells }: { cells: Cell[] }) {
             {counts[status]} {label}
           </span>
         ))}
+        {tableCells > 0 && (
+          <span className="text-ink-3">· {tableCells} of them table cells</span>
+        )}
       </div>
     </div>
   );

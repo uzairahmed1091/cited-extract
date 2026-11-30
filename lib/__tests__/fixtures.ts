@@ -1,62 +1,11 @@
-import type { FieldSpec } from "../schema";
+import { SAMPLES } from "../samples";
 
-export const INVOICE_FIELDS: FieldSpec[] = [
-  { key: "vendor_name", label: "vendor_name", type: "string", description: "" },
-  { key: "invoice_number", label: "invoice_number", type: "string", description: "" },
-  { key: "issue_date", label: "issue_date", type: "date", description: "" },
-  { key: "due_date", label: "due_date", type: "date", description: "" },
-  { key: "bill_to", label: "bill_to", type: "string", description: "" },
-  {
-    key: "line_items",
-    label: "line_items",
-    type: "table",
-    description: "One row per billed item.",
-    columns: [
-      { key: "sku", label: "sku", type: "string", description: "" },
-      { key: "description", label: "description", type: "string", description: "" },
-      { key: "quantity", label: "quantity", type: "number", description: "" },
-      { key: "unit_price", label: "unit_price", type: "number", description: "" },
-      { key: "amount", label: "amount", type: "number", description: "" },
-    ],
-  },
-  { key: "subtotal", label: "subtotal", type: "number", description: "" },
-  { key: "total", label: "total", type: "number", description: "" },
-  { key: "po_number", label: "po_number", type: "string", description: "" },
-];
+// The sample itself, so these tests cover the text the PDF really produces.
+const invoice = SAMPLES.find((s) => s.id === "commercial-invoice")!;
 
+export const INVOICE_FIELDS = invoice.fields;
+export const INVOICE_TEXT = invoice.text;
 export const TABLE_SPEC = INVOICE_FIELDS.find((f) => f.type === "table")!;
-
-export const INVOICE_TEXT = `LANTERN & OAK PRINTWORKS
-418 Mercer Lane, Suite 2
-Portland, OR 97209
-billing@lanternoak.example
-
-INVOICE
-Invoice no.      LO-2026-0418
-Issue date      November 3, 2026
-Due date      December 3, 2026
-
-BILL TO
-Fernbrook Coffee Roasters
-77 Alder Street
-Eugene, OR 97401
-
-SKU      DESCRIPTION      QTY      UNIT PRICE      AMOUNT
-LP-1150      Kraft coffee bags, 12 oz, 2-color print      2,000      0.42      840.00
-LP-2210      Matte labels, 3 × 4 in, roll of 500      6      38.50      231.00
-LP-0920      Recycled shipping boxes, 10 × 8 × 4 in      300      1.15      345.00
-Rush production fee      1      120.00      120.00
-LP-3305      Postcards, 4 × 6, double-sided, set of 250      4      46.75      187.00
-
-Payment terms: Net 30
-Please include the invoice number with your payment.
-Subtotal      1,723.00
-Shipping      64.00
-Total due (USD)      1,787.00
-
-Thank you for your business.
-
-Lantern & Oak Printworks · Page 1 of 1`;
 
 /** What each row says, in column order. A null is a cell the row does not state. */
 export const INVOICE_ROWS: Array<Array<string | null>> = [

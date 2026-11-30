@@ -14,7 +14,7 @@ exports[`buildResponseFormat > matches the snapshot for a schema with a table 1`
               "additionalProperties": false,
               "properties": {
                 "rows": {
-                  "description": "line_items — One row per billed item. — One entry per row the document lists, in document order. Use null if the document does not state this.",
+                  "description": "line_items — The billed line items. — One entry per row the document lists, in document order. Use null if the document does not state this.",
                   "items": {
                     "additionalProperties": false,
                     "properties": {
@@ -32,7 +32,7 @@ exports[`buildResponseFormat > matches the snapshot for a schema with a table 1`
                                 ],
                               },
                               "value": {
-                                "description": "description — Plain text as it appears in the document. Use null if the document does not state this.",
+                                "description": "description — What was billed. — Plain text as it appears in the document. Use null if the document does not state this.",
                                 "type": [
                                   "string",
                                   "null",
@@ -56,7 +56,7 @@ exports[`buildResponseFormat > matches the snapshot for a schema with a table 1`
                                 ],
                               },
                               "value": {
-                                "description": "quantity — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
+                                "description": "quantity — Units billed. — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
                                 "type": [
                                   "number",
                                   "null",
@@ -109,7 +109,7 @@ exports[`buildResponseFormat > matches the snapshot for a schema with a table 1`
                   ],
                 },
                 "value": {
-                  "description": "subtotal — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
+                  "description": "subtotal — The sum of the line items, before shipping. — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
                   "type": [
                     "number",
                     "null",

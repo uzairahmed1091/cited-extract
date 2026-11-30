@@ -1,0 +1,137 @@
+<!doctype html>
+<!--
+  Source of public/samples/commercial-invoice.pdf. Print it with: npm run make:samples
+
+  Everything is placed by hand, in points on a US Letter page (612 x 792). The order of the
+  elements is the order the PDF draws them in, and so the order its text is read in. That
+  text is the sample's `text` in lib/samples.ts, so any change here means pasting it again.
+
+  Fonts come from node_modules, so the result doesn't depend on what is installed.
+  Keep letter-spacing at 0.1em or less. Past that pdf.js reads each gap as a space, and
+  "SKU" comes out as "S K U" in the text the model is given.
+
+  There is no PO number anywhere on this page, and that is deliberate.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Invoice LO-2026-0418</title>
+    <style>
+      @font-face {
+        font-family: "Plex";
+        font-weight: 400;
+        src: url("../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2")
+          format("woff2");
+      }
+      @font-face {
+        font-family: "Plex";
+        font-weight: 700;
+        src: url("../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2")
+          format("woff2");
+      }
+      @page {
+        size: 612pt 792pt;
+        margin: 0;
+      }
+      body {
+        position: relative;
+        width: 612pt;
+        height: 791pt;
+        margin: 0;
+        overflow: hidden;
+        background: #fff;
+        color: #1b1f23;
+        font: 400 9pt/1 "Plex";
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      span,
+      div {
+        position: absolute;
+        white-space: pre;
+      }
+      .grey { color: #5b6469; }
+      .strong { font-weight: 700; }
+      .vendor { font-size: 15pt; font-weight: 700; letter-spacing: 0.06em; }
+      .title { font-size: 24pt; font-weight: 700; letter-spacing: 0.1em; }
+      .party { font-size: 11pt; font-weight: 700; }
+      .head { font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em; color: #5b6469; }
+      .total { font-size: 10.5pt; font-weight: 700; }
+      .foot { font-size: 7.5pt; color: #8a9196; }
+      .band { background: #f1f3f4; }
+      .rule { border-top: 0.75pt solid #cfd4d8; }
+    </style>
+  </head>
+  <body>
+    <div class="band" style="left: 48pt; top: 226pt; width: 516pt; height: 22pt"></div>
+    <div class="rule" style="left: 48pt; top: 248pt; width: 516pt"></div>
+    <div class="rule" style="left: 48pt; top: 380pt; width: 516pt"></div>
+    <div class="rule" style="left: 404pt; top: 428pt; width: 160pt"></div>
+
+    <!-- Vendor -->
+    <span class="vendor" style="left: 48pt; top: 34pt">LANTERN &amp; OAK PRINTWORKS</span>
+    <span class="grey" style="left: 48pt; top: 62.8pt">418 Mercer Lane, Suite 2</span>
+    <span class="grey" style="left: 48pt; top: 75.8pt">Portland, OR 97209</span>
+    <span class="grey" style="left: 48pt; top: 88.8pt">billing@lanternoak.example</span>
+
+    <!-- Invoice details -->
+    <span class="title" style="right: 48pt; top: 22.8pt">INVOICE</span>
+    <span class="grey" style="left: 412pt; top: 74.8pt">Invoice no.</span>
+    <span class="strong" style="right: 48pt; top: 74.8pt">LO-2026-0418</span>
+    <span class="grey" style="left: 412pt; top: 89.8pt">Issue date</span>
+    <span class="body" style="right: 48pt; top: 89.8pt">November 3, 2026</span>
+    <span class="grey" style="left: 412pt; top: 104.8pt">Due date</span>
+    <span class="body" style="right: 48pt; top: 104.8pt">December 3, 2026</span>
+
+    <!-- Bill to -->
+    <span class="head" style="left: 48pt; top: 144pt">BILL TO</span>
+    <span class="party" style="left: 48pt; top: 155.2pt">Fernbrook Coffee Roasters</span>
+    <span class="grey" style="left: 48pt; top: 172.8pt">77 Alder Street</span>
+    <span class="grey" style="left: 48pt; top: 185.8pt">Eugene, OR 97401</span>
+
+    <!-- Line items -->
+    <span class="head" style="left: 54pt; top: 230pt">SKU</span>
+    <span class="head" style="left: 118pt; top: 230pt">DESCRIPTION</span>
+    <span class="head" style="right: 212pt; top: 230pt">QTY</span>
+    <span class="head" style="right: 130pt; top: 230pt">UNIT PRICE</span>
+    <span class="head" style="right: 54pt; top: 230pt">AMOUNT</span>
+    <span class="body" style="left: 54pt; top: 254.8pt">LP-1150</span>
+    <span class="body" style="left: 118pt; top: 254.8pt">Kraft coffee bags, 12 oz, 2-color print</span>
+    <span class="body" style="right: 212pt; top: 254.8pt">2,000</span>
+    <span class="body" style="right: 130pt; top: 254.8pt">0.42</span>
+    <span class="body" style="right: 54pt; top: 254.8pt">840.00</span>
+    <span class="body" style="left: 54pt; top: 278.8pt">LP-2210</span>
+    <span class="body" style="left: 118pt; top: 278.8pt">Matte labels, 3 × 4 in, roll of 500</span>
+    <span class="body" style="right: 212pt; top: 278.8pt">6</span>
+    <span class="body" style="right: 130pt; top: 278.8pt">38.50</span>
+    <span class="body" style="right: 54pt; top: 278.8pt">231.00</span>
+    <span class="body" style="left: 54pt; top: 302.8pt">LP-0920</span>
+    <span class="body" style="left: 118pt; top: 302.8pt">Recycled shipping boxes, 10 × 8 × 4 in</span>
+    <span class="body" style="right: 212pt; top: 302.8pt">300</span>
+    <span class="body" style="right: 130pt; top: 302.8pt">1.15</span>
+    <span class="body" style="right: 54pt; top: 302.8pt">345.00</span>
+    <span class="body" style="left: 118pt; top: 326.8pt">Rush production fee</span>
+    <span class="body" style="right: 212pt; top: 326.8pt">1</span>
+    <span class="body" style="right: 130pt; top: 326.8pt">120.00</span>
+    <span class="body" style="right: 54pt; top: 326.8pt">120.00</span>
+    <span class="body" style="left: 54pt; top: 350.8pt">LP-3305</span>
+    <span class="body" style="left: 118pt; top: 350.8pt">Postcards, 4 × 6, double-sided, set of 250</span>
+    <span class="body" style="right: 212pt; top: 350.8pt">4</span>
+    <span class="body" style="right: 130pt; top: 350.8pt">46.75</span>
+    <span class="body" style="right: 54pt; top: 350.8pt">187.00</span>
+
+    <!-- Terms, then totals -->
+    <span class="grey" style="left: 48pt; top: 388.8pt">Payment terms: Net 30</span>
+    <span class="grey" style="left: 48pt; top: 402.8pt">Please include the invoice number with your payment.</span>
+    <span class="grey" style="left: 404pt; top: 388.8pt">Subtotal</span>
+    <span class="body" style="right: 54pt; top: 388.8pt">1,723.00</span>
+    <span class="grey" style="left: 404pt; top: 405.8pt">Shipping</span>
+    <span class="body" style="right: 54pt; top: 405.8pt">64.00</span>
+    <span class="total" style="left: 404pt; top: 429.6pt">Total due (USD)</span>
+    <span class="total" style="right: 54pt; top: 429.6pt">1,787.00</span>
+
+    <!-- Footer -->
+    <span class="grey" style="left: 48pt; top: 692.8pt">Thank you for your business.</span>
+    <span class="foot" style="left: 48pt; top: 746pt">Lantern &amp; Oak Printworks  ·  Page 1 of 1</span>
+  </body>
+</html>

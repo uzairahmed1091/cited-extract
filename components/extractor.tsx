@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOwner } from "./analytics";
 import { PageView, usePdfPages } from "./page-view";
 import { SchemaBuilder } from "./schema-builder";
@@ -112,10 +112,37 @@ export function Extractor() {
     setTab("schema");
     pdfRead.current++; // a file still being read no longer gets to replace this
     setPdf({ status: "none" });
-    setPdfSource(null);
+    // Picking the sample that is already open doesn't fetch its PDF again, so keep it.
+    setPdfSource((current) => (current?.text === sample.text ? current : null));
     setDocView(null);
     reset();
   };
+
+  /**
+   * A sample that came from a PDF shows its text straight away, then goes back for the file
+   * so the pages can be drawn. If that fails there is just no page view: the text, and
+   * everything cited in it, works the same without one.
+   */
+  useEffect(() => {
+    const sample = SAMPLES.find((s) => s.id === sampleId);
+    if (!sample?.pdf) return;
+
+    const path = sample.pdf;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const abort = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(path, { signal: abort.signal });
+        if (!res.ok) return;
+        const file = new File([await res.blob()], name, { type: "application/pdf" });
+        const { pages, text, layout, bytes } = await readPdf(file);
+        if (!abort.signal.aborted) setPdfSource({ name, pages, text, layout, bytes });
+      } catch {
+        // Aborted, offline or unreadable. See above.
+      }
+    })();
+    return () => abort.abort();
+  }, [sampleId]);
 
   /**
    * A PDF is read here in the browser and becomes the editor's text, so what gets

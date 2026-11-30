@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "make:samples": "node scripts/make-sample-pdf.mjs",
     "record:demo": "node --env-file-if-exists=.env.local scripts/record-demo.mjs"
   },
   "dependencies": {

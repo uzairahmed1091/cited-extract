@@ -1,7 +1,17 @@
 "use client";
 
 import { useId, useState } from "react";
-import { FIELD_TYPES, MAX_FIELDS, type FieldSpec, type FieldType } from "@/lib/schema";
+import {
+  COLUMN_TYPES,
+  FIELD_TYPES,
+  MAX_FIELDS,
+  MAX_TABLE_COLUMNS,
+  MAX_TABLE_FIELDS,
+  type ColumnSpec,
+  type ColumnType,
+  type FieldSpec,
+  type FieldType,
+} from "@/lib/schema";
 
 const TYPE_LABELS: Record<FieldType, string> = {
   string: "Text",
@@ -31,6 +41,20 @@ function blankField(index: number): FieldSpec {
   };
 }
 
+function blankColumn(columns: ColumnSpec[]): ColumnSpec {
+  // Counting up from the length can land on a key that survived an earlier removal.
+  const used = new Set(columns.map((c) => c.key));
+  let n = columns.length + 1;
+  while (used.has(`column_${n}`)) n++;
+  return { key: `column_${n}`, label: "", type: "string", description: "" };
+}
+
+/** The key a label derives, unless it is empty or taken. Then the current key stays. */
+function keyFor(label: string, current: string, used: Set<string>): string {
+  const derived = toKey(label);
+  return derived && (!used.has(derived) || derived === current) ? derived : current;
+}
+
 /**
  * Width is deliberately not baked in here. Every control sits in a flex row, so its width
  * comes from the flex properties at the call site — a `w-full` carried in the shared class
@@ -48,6 +72,131 @@ const quietClass =
   "transition-colors placeholder:text-ink-3 hover:border-ink focus:border-ink " +
   "focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink " +
   "disabled:opacity-50 disabled:hover:border-transparent";
+
+function RemoveIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
+function ColumnEditor({
+  table,
+  columns,
+  onChange,
+  disabled,
+}: {
+  /** The table's name, for labels. */
+  table: string;
+  columns: ColumnSpec[];
+  onChange: (columns: ColumnSpec[]) => void;
+  disabled?: boolean;
+}) {
+  const atMax = columns.length >= MAX_TABLE_COLUMNS;
+  const used = new Set(columns.map((c) => c.key));
+  const update = (i: number, patch: Partial<ColumnSpec>) =>
+    onChange(columns.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+
+  return (
+    <div
+      data-columns
+      className="rounded-r border-l-2 border-mark-deep bg-raise px-2.5 pt-2.5 pb-2"
+    >
+      <p className="eyebrow mb-2 text-ink-3">Columns · one object per row</p>
+
+      <ul className="flex flex-col gap-2">
+        {columns.map((column, i) => {
+          const name = column.label || `column ${i + 1}`;
+          const description = column.description?.trim();
+          return (
+            <li key={i} className="flex items-start gap-1">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-col gap-1.5 sm:flex-row">
+                  <input
+                    aria-label={`Column ${i + 1} name in ${table}`}
+                    className={`${controlClass} w-full min-w-0 sm:w-auto sm:flex-1`}
+                    value={column.label}
+                    disabled={disabled}
+                    placeholder="Column name, e.g. Unit price"
+                    onChange={(e) => {
+                      const label = e.target.value;
+                      update(i, { label, key: keyFor(label, column.key, used) });
+                    }}
+                  />
+                  <select
+                    aria-label={`Type of ${name} in ${table}`}
+                    className={`${controlClass} w-full shrink-0 text-ink-2 sm:w-28`}
+                    value={column.type}
+                    disabled={disabled}
+                    onChange={(e) => update(i, { type: e.target.value as ColumnType })}
+                  >
+                    {COLUMN_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {TYPE_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Closed by default: eight open descriptions would bury the columns. */}
+                <details>
+                  <summary className="cursor-pointer truncate py-1 text-xs text-ink-3 hover:text-ink">
+                    {description ? `Description: ${description}` : "Add a description"}
+                  </summary>
+                  <input
+                    aria-label={`Description of ${name} in ${table}`}
+                    className={`${controlClass} mt-1 w-full text-[13px]`}
+                    value={column.description ?? ""}
+                    disabled={disabled}
+                    placeholder="What goes in this column? (sent to the model verbatim)"
+                    onChange={(e) => update(i, { description: e.target.value })}
+                  />
+                </details>
+              </div>
+
+              <button
+                type="button"
+                disabled={disabled || columns.length === 1}
+                onClick={() => onChange(columns.filter((_, idx) => idx !== i))}
+                className="-my-[3px] -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink disabled:opacity-30 disabled:hover:text-ink-3"
+                aria-label={`Remove column ${name}`}
+              >
+                <RemoveIcon />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <button
+        type="button"
+        onClick={() => onChange([...columns, blankColumn(columns)])}
+        disabled={disabled || atMax}
+        className={`mt-1 min-h-9 rounded border border-dashed border-ink-3 px-2.5 text-xs hover:border-ink disabled:opacity-40 disabled:hover:border-ink-3 ${
+          atMax ? "text-warn" : "text-ink-2 hover:text-ink disabled:hover:text-ink-2"
+        }`}
+      >
+        {atMax ? `Column limit reached (${MAX_TABLE_COLUMNS})` : "+ Add column"}
+      </button>
+
+      <p className="mt-1.5 text-xs leading-normal text-ink-2">
+        Every cell comes back with its own citation. Rows the document doesn&apos;t list are
+        never invented, and a cell a row doesn&apos;t state comes back{" "}
+        <code className="font-mono">null</code>.
+      </p>
+    </div>
+  );
+}
 
 export function SchemaBuilder({
   fields,
@@ -76,6 +225,7 @@ export function SchemaBuilder({
 
   const usedKeys = new Set(fields.map((f) => f.key));
   const atMax = fields.length >= MAX_FIELDS;
+  const atMaxTables = fields.filter((f) => f.type === "table").length >= MAX_TABLE_FIELDS;
   const isBlank =
     fields.length === 1 &&
     !fields[0].label &&
@@ -155,13 +305,7 @@ export function SchemaBuilder({
                     placeholder="Field name, e.g. Invoice total"
                     onChange={(e) => {
                       const label = e.target.value;
-                      const derived = toKey(label);
-                      // Only auto-derive while the key is still untouched or unique-able.
-                      const key =
-                        derived && (!usedKeys.has(derived) || derived === field.key)
-                          ? derived
-                          : field.key;
-                      update(i, { label, key: key || field.key });
+                      update(i, { label, key: keyFor(label, field.key, usedKeys) });
                     }}
                   />
 
@@ -179,14 +323,24 @@ export function SchemaBuilder({
                         type,
                         enumValues:
                           type === "enum" ? (field.enumValues ?? ["", ""]) : undefined,
+                        columns:
+                          type === "table" ? (field.columns ?? [blankColumn([])]) : undefined,
                       });
                     }}
                   >
-                    {FIELD_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {TYPE_LABELS[t]}
-                      </option>
-                    ))}
+                    {FIELD_TYPES.map((t) => {
+                      const full = t === "table" && atMaxTables && field.type !== "table";
+                      return (
+                        <option
+                          key={t}
+                          value={t}
+                          disabled={full}
+                          className={full ? "text-warn" : undefined}
+                        >
+                          {full ? `Table limit reached (${MAX_TABLE_FIELDS})` : TYPE_LABELS[t]}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -225,6 +379,15 @@ export function SchemaBuilder({
                   </>
                 )}
 
+                {field.type === "table" && (
+                  <ColumnEditor
+                    table={name}
+                    columns={field.columns ?? []}
+                    onChange={(columns) => update(i, { columns })}
+                    disabled={disabled}
+                  />
+                )}
+
                 <p className="eyebrow text-ink-3">key · {field.key}</p>
               </div>
 
@@ -237,18 +400,7 @@ export function SchemaBuilder({
                 className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-3 hover:bg-raise hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-ink-3"
                 aria-label={`Remove ${name}`}
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M4 4l8 8M12 4l-8 8" />
-                </svg>
+                <RemoveIcon />
               </button>
             </li>
           );

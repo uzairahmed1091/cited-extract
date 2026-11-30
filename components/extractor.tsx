@@ -97,7 +97,12 @@ export function Extractor() {
   // Only the most recent file may land: a slow first read must not overwrite a second.
   const pdfRead = useRef(0);
 
+  // Only the latest run may land, and only while the document and schema it was given are
+  // still the ones on screen. Anything that calls reset() has just changed one of them.
+  const latestRun = useRef(0);
+
   const reset = () => {
+    latestRun.current++;
     setRun({ status: "idle" });
     setPinnedKey(null);
     setHoverKey(null);
@@ -187,6 +192,19 @@ export function Extractor() {
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
   const extract = async () => {
+    const unnamed = fields.find((f) => f.columns?.some((c) => !c.label.trim()));
+    if (unnamed) {
+      reset();
+      setTab("result");
+      setPhonePane("side");
+      setRun({
+        status: "error",
+        message: `Every column in ${unnamed.label || unnamed.key} needs a name.`,
+      });
+      return;
+    }
+
+    const id = ++latestRun.current;
     const submitted = text;
     setExtractedText(submitted);
     setPinnedKey(null);
@@ -210,6 +228,7 @@ export function Extractor() {
       });
 
       const data = await res.json();
+      if (id !== latestRun.current) return;
       if (!res.ok) {
         // Both of these are "the shared key can't serve you" rather than "you did
         // something wrong", and the fix in each case is the key field. Open it rather
@@ -233,6 +252,7 @@ export function Extractor() {
         durationMs: data.durationMs,
       });
     } catch {
+      if (id !== latestRun.current) return;
       setRun({ status: "error", message: "Could not reach the server." });
     }
   };

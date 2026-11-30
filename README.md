@@ -56,12 +56,13 @@ invoice has an amount in it, so "the quote is in the document" says nothing abou
 a value belongs to. `verifyTable()` (`lib/extract.ts`) adds three rules:
 
 - **Row scoping.** The model returns a `row_quote` for each row, and rows are located
-  first. Each one claims its stretch of the document, so one line can't back two rows. A
+  first. Each one claims its stretch of the document, so no text can back two rows. A
   cell's quote then has to be found *inside its own row*. A real number quoted from the row
   above is discarded.
 - **The boundary rule.** Inside a row, quotes as short as one character are allowed, because
   a quantity of "6" is real. In exchange, short and numeric quotes can't touch a letter or a
-  digit on either side, so "4" never matches inside "46.75".
+  digit on either side, so "4" never matches inside "46.75". Punctuation alone is never
+  evidence.
 - **Longest first.** Cells are placed longest quote first, and no two can share characters.
   "Postcards, 4 × 6, …" claims its "4" before the quantity "4" goes looking for one, and a
   unit price and an amount that are both "120.00" get a span each.
@@ -78,6 +79,12 @@ the wind deductible line produces a wrong value with a real citation, and this p
 will pass it as `found`. Catching that needs an entailment check — a second model call
 scoring quote-against-value — which is a real cost increase for a demo that has to run
 unattended, so it isn't here.
+
+In a table, **where a row starts and ends is the model's word**. Its `row_quote` has to be
+in the document, but nothing checks that it covers exactly one row. If a `row_quote` spans
+several lines, cells from different lines can pass as one row. If it covers part of a line,
+one line can be split into several rows. And a row whose own text was located still counts
+as a row even if none of its cells could be verified.
 
 The arithmetic checks under a table (quantity × unit price = amount, and amounts adding up
 to the subtotal) are display-only. They can point at a row worth a second look, but they

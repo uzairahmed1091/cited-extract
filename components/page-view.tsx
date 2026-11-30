@@ -261,7 +261,9 @@ export function PageView({
                       key={`${key}-${i}`}
                       type="button"
                       ref={(el) => {
-                        if (el && box.first) boxes.current.set(key, el);
+                        if (!box.first) return;
+                        if (el) boxes.current.set(key, el);
+                        else boxes.current.delete(key);
                       }}
                       data-key={key}
                       data-kind={kind}

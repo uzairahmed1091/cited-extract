@@ -117,7 +117,54 @@ describe("verifyTable when the model gets it wrong", () => {
     expect(cellOf(table, 0, "amount").status).toBe("found");
   });
 
-  it("does not let one line of the document back two rows", () => {
+  it("does not accept punctuation as evidence, but does accept a tick", () => {
+    const text = "Widget - 4 | \u2713";
+    const spec = {
+      ...TABLE_SPEC,
+      columns: [
+        { key: "name", label: "name", type: "string" as const, description: "" },
+        { key: "in_stock", label: "in_stock", type: "boolean" as const, description: "" },
+      ],
+    };
+    const cells = (nameQuote: string) =>
+      verifyTable(
+        spec,
+        [
+          {
+            row_quote: text,
+            cells: {
+              name: { value: "Sprocket", quote: nameQuote },
+              in_stock: { value: true, quote: "\u2713" },
+            },
+          },
+        ],
+        createLocator(text),
+        text,
+      ).rows![0].cells;
+    for (const quote of ["-", "|", "- ", "\u00ad"]) {
+      expect(statuses(cells(quote))).toEqual(["unverified", "found"]);
+    }
+  });
+
+  it("treats an omitted column as not found, even one named like a built-in", () => {
+    const spec = {
+      ...TABLE_SPEC,
+      columns: [
+        { key: "constructor", label: "c", type: "string" as const, description: "" },
+      ],
+    };
+    const check = (rowQuote: string) =>
+      verifyTable(
+        spec,
+        [{ row_quote: rowQuote, cells: {} }],
+        createLocator(INVOICE_TEXT),
+        INVOICE_TEXT,
+      ).rows![0].cells[0].status;
+    expect(check("Rush production fee")).toBe("not_found");
+    expect(check("not in the document")).toBe("not_found");
+  });
+
+  it("does not let the same text back two rows", () => {
     const rows = rawRows();
     const table = verify([rows[0], rows[0], rows[1]]);
     expect(table.rows!.map((r) => r.status)).toEqual(["found", "unverified", "found"]);
@@ -132,6 +179,19 @@ describe("verifyTable when the model gets it wrong", () => {
       "unverified",
       "found",
     ]);
+  });
+
+  it("accepts several rows written on one line", () => {
+    const text = "Items: Widget 4 2.50 10.00; Gadget 2 4.00 8.00";
+    const table = verify(
+      [
+        rawRow([null, "Widget", "4", "2.50", "10.00"]),
+        rawRow([null, "Gadget", "2", "4.00", "8.00"]),
+      ],
+      text,
+    );
+    expect(table.rows!.map((r) => r.status)).toEqual(["found", "found"]);
+    expect(cellOf(table, 1, "amount").quote).toBe("8.00");
   });
 
   it("gives identical lines a row each, in order", () => {

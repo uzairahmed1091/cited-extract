@@ -291,6 +291,20 @@ function readRawCell(raw: unknown): RawCell {
   };
 }
 
+/** Own properties only: `constructor` is a valid column key, and every object inherits one. */
+function cellIn(cells: Record<string, unknown> | null, key: string): unknown {
+  return cells && Object.hasOwn(cells, key) ? cells[key] : undefined;
+}
+
+/**
+ * Inside a row a quote can be a single character, so it has to be one that says something.
+ * A stray "-" or "|" is in nearly every row and would back any value at all. Symbols count,
+ * because a tick is how plenty of tables write "yes".
+ */
+function isEvidence(quote: string): boolean {
+  return /[\p{L}\p{N}\p{So}]/u.test(quote);
+}
+
 function emptyCell(key: string, status: CellStatus, rejected?: RawCell): Cell {
   return { key, value: null, quote: null, span: null, status, ...(rejected && { rejected }) };
 }
@@ -300,8 +314,11 @@ function emptyCell(key: string, status: CellStatus, rejected?: RawCell): Cell {
  * has to be found inside its own row. Every row of an invoice has some amount in it, so a
  * quote that merely exists in the document says nothing about which row it belongs to.
  *
- * Rows are located first, each claiming its stretch of the document so that no line can
+ * Rows are located first, each claiming its stretch of the document so that no text can
  * back two rows. A row that can't be located is treated as invented, cells and all.
+ *
+ * Where a row starts and ends is still the model's word. Claims are by character, not by
+ * line, because pasted text can hold several real rows on one line.
  */
 export function verifyTable(
   spec: FieldSpec,
@@ -338,7 +355,7 @@ export function verifyTable(
         status: "unverified",
         span: null,
         cells: columns.map((column) => {
-          const cell = readRawCell(rawCells?.[column.key]);
+          const cell = readRawCell(cellIn(rawCells, column.key));
           return cell.value === null
             ? emptyCell(`${key}.${column.key}`, "not_found")
             : emptyCell(`${key}.${column.key}`, "unverified", cell);
@@ -376,7 +393,7 @@ function verifyRowCells(
   const pending = columns.map((column) => ({
     key: `${key}.${column.key}`,
     column,
-    raw: readRawCell(rawCells[column.key]),
+    raw: readRawCell(cellIn(rawCells, column.key)),
   }));
 
   // Longest quote first, so a description claims its "4 × 6" before a quantity of "4" goes
@@ -399,13 +416,16 @@ function verifyRowCells(
       continue;
     }
 
-    const span = locate(raw.quote, {
-      from: row.start,
-      to: row.end,
-      minLength: 1,
-      avoid: taken,
-      boundary: raw.quote !== null && needsBoundary(raw.quote),
-    });
+    const span =
+      raw.quote !== null && isEvidence(raw.quote)
+        ? locate(raw.quote, {
+            from: row.start,
+            to: row.end,
+            minLength: 1,
+            avoid: taken,
+            boundary: needsBoundary(raw.quote),
+          })
+        : null;
     if (!span) {
       placed.set(
         cellKey,

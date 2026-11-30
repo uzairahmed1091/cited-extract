@@ -60,7 +60,9 @@ export function SourceView({
       <mark
         key={`${key}-${node.start}`}
         ref={(el) => {
-          if (el && !node.continued) marks.current.set(key, el);
+          if (node.continued) return;
+          if (el) marks.current.set(key, el);
+          else marks.current.delete(key);
         }}
         data-key={key}
         data-state={state}

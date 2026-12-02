@@ -231,7 +231,7 @@ function TableField({
 
   return (
     <div className="px-3 py-3">
-      <div className="mb-2 flex items-baseline justify-between gap-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
         <span className="text-sm font-medium tracking-tight">
           {number !== undefined && (
             <span className="cite-tag mr-2 align-[1px]" aria-label={`Citation ${number}`}>

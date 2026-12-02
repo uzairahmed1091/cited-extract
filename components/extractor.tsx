@@ -750,7 +750,10 @@ export function Extractor() {
             )}
           </div>
 
-          <div ref={sidePane} className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-4">
+          {/* relative: the sr-only labels inside are absolutely positioned, and a scrolling box
+              only clips them if it is their containing block. Otherwise they sit where the
+              unscrolled list would end and stretch the whole page. */}
+          <div ref={sidePane} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-4">
             {tab === "schema" && (
               <div role="tabpanel" id="panel-schema" aria-labelledby="tab-schema">
                 <SchemaBuilder

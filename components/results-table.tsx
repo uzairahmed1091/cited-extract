@@ -168,6 +168,24 @@ function CheckLine({ check, rowNumber }: { check: TableCheck; rowNumber: (i: num
   );
 }
 
+/** Longest value a column can show and still share a phone's width with another column. */
+const SHORT_VALUE = 14;
+
+/*
+ * Below sm, a table is too narrow to read as a table: on a phone the pane leaves about 300px
+ * for every column. So each row becomes a card. Its number sits on the left, the long text
+ * columns come first at full width, and the rest follow two to a line, each under its
+ * column name. It is the same markup restyled, so pinning works exactly as it does on a
+ * wider screen.
+ */
+const PHONE_ROW =
+  "max-sm:relative max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:py-1.5 max-sm:pr-1.5 max-sm:pl-10";
+const PHONE_ROW_TAG = "max-sm:absolute max-sm:top-1.5 max-sm:left-1";
+const PHONE_CELL_LABEL =
+  "max-sm:before:block max-sm:before:px-1 max-sm:before:pt-1 max-sm:before:text-[10px] " +
+  "max-sm:before:leading-none max-sm:before:tracking-[0.06em] max-sm:before:text-ink-3 " +
+  "max-sm:before:uppercase max-sm:before:content-[attr(data-label)]";
+
 function TableField({
   cell,
   cells,
@@ -191,12 +209,29 @@ function TableField({
   const checks = checkTable(cell, cells);
   const number = numbers.get(cell.key);
   const isNumber = new Set(columns.filter((c) => c.type === "number").map((c) => c.key));
-  const align = (key: string) => (isNumber.has(key) ? "text-right" : "text-left");
   const focusRow = rowOf(activeKey);
+
+  // A column is wide when any of its values would be cramped in half a phone's width.
+  const shown = (c: Cell) =>
+    c.status === "found" ? formatValue(c.value, c.quote) : formatValue(c.rejected?.value ?? "");
+  const wide = new Set(
+    columns
+      .filter((column) =>
+        (cell.rows ?? []).some((row) =>
+          row.cells.some((c) => columnKey(c) === column.key && shown(c).length > SHORT_VALUE),
+        ),
+      )
+      .map((column) => column.key),
+  );
+  const cellClass = (key: string) =>
+    `p-0.5 ${isNumber.has(key) ? "sm:text-right" : ""} ${
+      wide.has(key) ? "max-sm:order-first max-sm:col-span-2" : ""
+    } ${PHONE_CELL_LABEL}`;
+  const align = (key: string) => (isNumber.has(key) ? "text-right" : "text-left");
 
   return (
     <div className="px-3 py-3">
-      <div className="mb-2 flex items-baseline justify-between gap-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
         <span className="text-sm font-medium tracking-tight">
           {number !== undefined && (
             <span className="cite-tag mr-2 align-[1px]" aria-label={`Citation ${number}`}>
@@ -204,7 +239,7 @@ function TableField({
             </span>
           )}
           {cell.key}
-          <span className="eyebrow ml-2 font-normal text-ink-3">
+          <span className="eyebrow ml-2 font-normal whitespace-nowrap text-ink-3">
             Table · {verified.length} {verified.length === 1 ? "row" : "rows"}
           </span>
         </span>
@@ -220,9 +255,9 @@ function TableField({
       <div className="relative overflow-x-auto rounded border border-rule">
         <table
           data-table={cell.key}
-          className="w-full min-w-[440px] border-collapse font-mono text-[12.5px] leading-[1.35]"
+          className="w-full border-collapse font-mono text-[12.5px] leading-[1.35] max-sm:block sm:min-w-[440px]"
         >
-          <thead>
+          <thead className="max-sm:sr-only">
             <tr className="border-b border-rule bg-raise text-[10px] leading-none text-ink-3">
               <th className="px-1.5 py-2">
                 <span className="sr-only">Row</span>
@@ -239,7 +274,7 @@ function TableField({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-rule">
+          <tbody className="divide-y divide-rule max-sm:block">
             {verified.map((row) => {
               const id = rowKey(cell.key, row.index);
               const rowPinned = pinnedKey === id;
@@ -248,9 +283,9 @@ function TableField({
                 <tr
                   key={id}
                   data-focus={focusRow === id}
-                  className={`align-top ${focusRow === id ? "bg-raise" : ""}`}
+                  className={`align-top ${PHONE_ROW} ${focusRow === id ? "bg-raise" : ""}`}
                 >
-                  <td className="p-0.5">
+                  <td className={`p-0.5 ${PHONE_ROW_TAG}`}>
                     <button
                       type="button"
                       ref={rowRef(id)}
@@ -273,7 +308,11 @@ function TableField({
                   {row.cells.map((c) => {
                     const isPinned = pinnedKey === c.key;
                     return (
-                      <td key={c.key} className={`p-0.5 ${align(columnKey(c))}`}>
+                      <td
+                        key={c.key}
+                        data-label={columnKey(c)}
+                        className={cellClass(columnKey(c))}
+                      >
                         {c.status === "found" ? (
                           <button
                             type="button"
@@ -299,9 +338,13 @@ function TableField({
               );
             })}
             {discarded.map((row) => (
-              <tr key={rowKey(cell.key, row.index)} data-discarded className="align-top">
+              <tr
+                key={rowKey(cell.key, row.index)}
+                data-discarded
+                className={`align-top ${PHONE_ROW}`}
+              >
                 <td
-                  className="p-0.5 text-center text-flag"
+                  className={`p-0.5 text-center text-flag ${PHONE_ROW_TAG}`}
                   title={ROW_REJECTED[row.reason ?? "not_located"]}
                 >
                   <span className="sr-only">
@@ -312,7 +355,11 @@ function TableField({
                   </span>
                 </td>
                 {row.cells.map((c) => (
-                  <td key={c.key} className={`p-0.5 ${align(columnKey(c))}`}>
+                  <td
+                    key={c.key}
+                    data-label={columnKey(c)}
+                    className={cellClass(columnKey(c))}
+                  >
                     <TableCellValue cell={c} row={row} />
                   </td>
                 ))}

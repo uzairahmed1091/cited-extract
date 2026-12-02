@@ -4,6 +4,18 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 const REPO_URL = "https://github.com/uzairahmed1091/structured-data-extractor";
 
+/** Two rows of the invoice sample, cell by cell. `cited` marks the two values quoted below. */
+const INVOICE_EXCERPT: Array<Array<{ text: string; cited?: boolean }>> = [
+  [
+    { text: "…LP-2210" },
+    { text: "Matte labels, 3 × 4 in, roll of 500" },
+    { text: "6" },
+    { text: "38.50", cited: true },
+    { text: "231.00", cited: true },
+  ],
+  [{ text: "…Rush production fee" }, { text: "1" }, { text: "120.00" }, { text: "120.00" }],
+];
+
 /**
  * The page scrolls: a short pitch, then the tool. The workspace below is sized to the
  * viewport on desktop and its two panes scroll internally, so once a visitor reaches it
@@ -81,23 +93,37 @@ export default function Home() {
         {/* One real excerpt and the three values it produces: the whole idea in a glance. */}
         <div className="panel overflow-hidden">
           <div className="flex flex-col gap-2.5 px-5 pt-4.5 pb-5">
-            <span className="eyebrow text-ink-3">Source · services agreement</span>
-            <p className="font-mono text-[13px] leading-[1.75] text-ink-2">
-              …Client shall pay Provider{" "}
-              <mark className="cite">a total fee of $148,500</mark>. Provider shall invoice
-              Client monthly in arrears. …{" "}
-              <mark className="cite">The Agreement does not renew automatically</mark>; any
-              extension requires a written amendment…
-            </p>
+            {/* Two lines of the invoice sample, which is what the tool below opens on. A line
+                only breaks between its cells, so on a phone a description stays whole and the
+                numbers move down together. */}
+            <span className="eyebrow text-ink-3">Source · commercial invoice</span>
+            <div className="flex flex-col gap-1.5 font-mono text-[13px] leading-[1.75] text-ink-2">
+              {INVOICE_EXCERPT.map((cells) => (
+                <p key={cells[0].text} className="flex flex-wrap gap-x-[2ch]">
+                  {cells.map(({ text, cited }, i) =>
+                    cited ? (
+                      <mark key={i} className="cite whitespace-nowrap">
+                        {text}
+                      </mark>
+                    ) : (
+                      // Descriptions are the one cell long enough to need wrapping.
+                      <span key={i} className={text.length > 20 ? "" : "whitespace-nowrap"}>
+                        {text}
+                      </span>
+                    ),
+                  )}
+                </p>
+              ))}
+            </div>
           </div>
           <div className="flex flex-col gap-2.5 border-t border-rule bg-raise px-5 pt-4.5 pb-5">
             <span className="eyebrow text-ink-3">Output · validated against your schema</span>
             <dl className="flex flex-col gap-2 font-mono text-[13px]">
               {(
                 [
-                  ["total_fee_usd", "148500", "found"],
-                  ["auto_renews", "false", "found"],
-                  ["termination_notice_days", "null", "not_found"],
+                  ["line_items[1].unit_price", "38.5", "found"],
+                  ["line_items[1].amount", "231", "found"],
+                  ["line_items[3].sku", "null", "not_found"],
                 ] as const
               ).map(([key, value, status]) => (
                 <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

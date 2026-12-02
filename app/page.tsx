@@ -2,7 +2,7 @@ import { Extractor } from "@/components/extractor";
 import { StatusChip } from "@/components/results-table";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-const REPO_URL = "https://github.com/uzairahmed1091/structured-data-extractor";
+const REPO_URL = "https://github.com/uzairahmed1091/cited-extract";
 
 /** Two rows of the invoice sample, cell by cell. `cited` marks the two values quoted below. */
 const INVOICE_EXCERPT: Array<Array<{ text: string; cited?: boolean }>> = [

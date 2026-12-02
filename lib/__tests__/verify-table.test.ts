@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_TABLE_ROWS,
+  MAX_UNCITED_IN_ROW,
   summarize,
   toPlainRecord,
   verifyCells,
@@ -77,7 +78,12 @@ describe("verifyTable when the model gets it wrong", () => {
     const table = verify([...rawRows(), fake]);
     const row = table.rows![5];
     expect(table.status).toBe("found");
-    expect(row).toMatchObject({ status: "unverified", span: null, rejected: fake });
+    expect(row).toMatchObject({
+      status: "unverified",
+      reason: "not_located",
+      span: null,
+      rejected: fake,
+    });
     expect(statuses(row.cells)).toEqual(Array(5).fill("unverified"));
     expect(row.cells.every((c) => c.value === null && c.span === null)).toBe(true);
     expect(row.cells[1].rejected).toEqual({
@@ -162,6 +168,98 @@ describe("verifyTable when the model gets it wrong", () => {
       ).rows![0].cells[0].status;
     expect(check("Rush production fee")).toBe("not_found");
     expect(check("not in the document")).toBe("not_found");
+  });
+
+  it("rejects a row quote that covers the whole table", () => {
+    const rows = rawRows();
+    const start = INVOICE_TEXT.indexOf("LP-1150");
+    const end = INVOICE_TEXT.indexOf("187.00") + "187.00".length;
+    // Real quotes from three different rows, stitched into one that doesn't exist.
+    const mixed = {
+      row_quote: INVOICE_TEXT.slice(start, end),
+      cells: {
+        ...rows[0].cells,
+        quantity: rows[1].cells.quantity,
+        amount: rows[4].cells.amount,
+      },
+    };
+    const table = verify([mixed, ...rows]);
+    expect(table.rows![0]).toMatchObject({
+      status: "unverified",
+      reason: "too_much_text",
+      span: null,
+      rejected: mixed,
+    });
+    expect(statuses(table.rows![0].cells)).toEqual(Array(5).fill("unverified"));
+    // It gave its text back, so the real rows are all still found.
+    expect(table.rows!.slice(1).map((r) => r.status)).toEqual(Array(5).fill("found"));
+  });
+
+  it("limits uncited text, not the length of a row", () => {
+    const row = (description: string, cited: boolean) =>
+      verify(
+        [
+          {
+            row_quote: `${description} 4`,
+            cells: {
+              description: cited
+                ? { value: description, quote: description }
+                : { value: null, quote: null },
+              quantity: { value: 4, quote: "4" },
+            },
+          },
+        ],
+        `${description} 4`,
+      ).rows![0].status;
+
+    const limit = "x".repeat(MAX_UNCITED_IN_ROW);
+    expect(row(limit, false)).toBe("found");
+    expect(row(`${limit}x`, false)).toBe("unverified");
+    expect(row("A long wrapped\ndescription ".repeat(40).trim(), true)).toBe("found");
+    // Dot leaders, rules and gaps are layout, not text.
+    expect(row(`Fee ${". ".repeat(300)}-----\n\n     |`, false)).toBe("found");
+  });
+
+  it("rejects a row with no verified cell, and gives its text back", () => {
+    const real = rawRow([null, "Rush production fee", "1", "120.00", "120.00"]);
+    const none = { value: null, quote: null };
+    const blank = {
+      ...real,
+      cells: {
+        sku: none,
+        description: none,
+        quantity: none,
+        unit_price: none,
+        amount: none,
+      },
+    };
+    const wrong = {
+      ...real,
+      cells: {
+        ...blank.cells,
+        description: { value: "Gold foil", quote: "Gold foil" },
+        amount: { value: "lots", quote: "120.00" },
+      },
+    };
+    const table = verify([blank, wrong, real]);
+    expect(table.rows!.map((r) => [r.status, r.reason])).toEqual([
+      ["unverified", "no_cells"],
+      ["unverified", "no_cells"],
+      ["found", undefined],
+    ]);
+    expect(table.rows!.slice(0, 2).every((r) => r.span === null)).toBe(true);
+    // Each cell keeps its own reason.
+    expect(statuses(table.rows![1].cells)).toEqual([
+      "not_found",
+      "unverified",
+      "not_found",
+      "not_found",
+      "invalid",
+    ]);
+    expect(verify([blank]).status).toBe("unverified");
+
+    const record = toPlainRecord([verify([blank, wrong])]);
+    expect(record.line_items).toBeNull();
   });
 
   it("does not let the same text back two rows", () => {

@@ -31,6 +31,16 @@ export const MAX_TEXT_CHARS = 60_000;
 /** Rows kept per table. The rest are dropped and counted in `truncatedRows`. */
 export const MAX_TABLE_ROWS = 50;
 
+/**
+ * Letters and digits a row's quote may cover beyond what its verified cells cite.
+ *
+ * Counting only uncited text leaves long wrapped descriptions alone, as long as they are
+ * cited. One real row reaches about 120, with a two-line description that isn't one of the
+ * columns. A quote over the whole sample invoice's table leaves at least 158. Two short
+ * rows add only about 40, so no limit on size can catch every mixed row.
+ */
+export const MAX_UNCITED_IN_ROW = 140;
+
 export type CellStatus =
   /** Value present and its quote was located in the source. */
   | "found"
@@ -61,13 +71,23 @@ export type Cell = {
 export type TableRow = {
   /** Position in the model's response, and the middle of every cell key in the row. */
   index: number;
-  /** "unverified" when the row itself couldn't be located, which demotes all its cells. */
+  /** An "unverified" row has no verified cells, no span, and is never exported. */
   status: "found" | "unverified";
+  /** Why the row is unverified. */
+  reason?: RowRejection;
   span: Span | null;
   /** In column order, keyed `field.index.column`. */
   cells: Cell[];
   rejected?: unknown;
 };
+
+export type RowRejection =
+  /** Its quote isn't in the document, or only in text another row has claimed. */
+  | "not_located"
+  /** Its quote covers too much uncited text to be one row. */
+  | "too_much_text"
+  /** Its quote was located, but none of its cells could be verified. */
+  | "no_cells";
 
 export function rowKey(field: string, index: number): string {
   return `${field}.${index}`;
@@ -305,6 +325,10 @@ function isEvidence(quote: string): boolean {
   return /[\p{L}\p{N}\p{So}]/u.test(quote);
 }
 
+function countText(text: string): number {
+  return text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+}
+
 function emptyCell(key: string, status: CellStatus, rejected?: RawCell): Cell {
   return { key, value: null, quote: null, span: null, status, ...(rejected && { rejected }) };
 }
@@ -315,10 +339,13 @@ function emptyCell(key: string, status: CellStatus, rejected?: RawCell): Cell {
  * quote that merely exists in the document says nothing about which row it belongs to.
  *
  * Rows are located first, each claiming its stretch of the document so that no text can
- * back two rows. A row that can't be located is treated as invented, cells and all.
+ * back two rows. A row that can't be located is treated as invented, cells and all. So is
+ * one with no verified cells, since it says nothing but would still export as a row, and one
+ * whose quote covers far more text than its cells cite. Only a row that passes claims its
+ * text, so a bad row can't cost a real one its place.
  *
- * Where a row starts and ends is still the model's word. Claims are by character, not by
- * line, because pasted text can hold several real rows on one line.
+ * Within that limit, where a row starts and ends is still the model's word. Claims are by
+ * character, not by line, because pasted text can hold several real rows on one line.
  */
 export function verifyTable(
   spec: FieldSpec,
@@ -349,29 +376,38 @@ export function verifyTable(
     const span =
       locate(quote, { from: cursor, avoid: claimed }) ?? locate(quote, { avoid: claimed });
 
-    if (!span) {
-      return {
-        index,
-        status: "unverified",
-        span: null,
-        cells: columns.map((column) => {
+    const reject = (reason: RowRejection, cells?: Cell[]): TableRow => ({
+      index,
+      status: "unverified",
+      reason,
+      span: null,
+      cells:
+        cells ??
+        columns.map((column) => {
           const cell = readRawCell(cellIn(rawCells, column.key));
           return cell.value === null
             ? emptyCell(`${key}.${column.key}`, "not_found")
             : emptyCell(`${key}.${column.key}`, "unverified", cell);
         }),
-        rejected: rawRow,
-      };
-    }
+      rejected: rawRow,
+    });
+
+    if (!span) return reject("not_located");
+
+    const cells = verifyRowCells(key, columns, rawCells ?? {}, span, locate, source);
+    const cited = cells.filter((c) => c.status === "found");
+    // None of these cells is found, so each one can keep its own, more specific reason.
+    if (cited.length === 0) return reject("no_cells", cells);
+
+    // Cells never share characters, so what they cite can simply be added up.
+    const uncited =
+      countText(source.slice(span.start, span.end)) -
+      cited.reduce((sum, c) => sum + countText(c.quote ?? ""), 0);
+    if (uncited > MAX_UNCITED_IN_ROW) return reject("too_much_text");
 
     claimed.push(span);
     cursor = Math.max(cursor, span.end);
-    return {
-      index,
-      status: "found",
-      span,
-      cells: verifyRowCells(key, columns, rawCells ?? {}, span, locate, source),
-    };
+    return { index, status: "found", span, cells };
   });
 
   const dropped = raw.length - rows.length;
@@ -463,7 +499,7 @@ export function summarize(cells: Cell[]): Record<CellStatus, number> {
   return counts;
 }
 
-/** The rows that were located. Only these are results; the rest are kept to show the reader. */
+/** The rows that were verified. Only these are results; the rest are kept to show the reader. */
 export function verifiedRows(cell: Cell): TableRow[] {
   return (cell.rows ?? []).filter((r) => r.status === "found");
 }

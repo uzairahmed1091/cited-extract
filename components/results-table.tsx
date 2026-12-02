@@ -10,6 +10,7 @@ import {
   verifiedRows,
   type Cell,
   type CellStatus,
+  type RowRejection,
   type TableRow,
 } from "@/lib/extract";
 import { formatValue } from "@/lib/format";
@@ -94,7 +95,11 @@ function usePinnedRow(
 
 type RowRef = (key: string) => (el: HTMLElement | null) => void;
 
-const DISCARDED_ROW = "This row is not in the document. Discarded.";
+const ROW_REJECTED: Record<RowRejection, string> = {
+  not_located: "This row is not in the document. Discarded.",
+  too_much_text: "The quote for this row covers too much text to be one row. Discarded.",
+  no_cells: "No value in this row could be verified. Discarded.",
+};
 
 function TableCellValue({ cell, row }: { cell: Cell; row: TableRow }) {
   if (cell.status === "not_found") {
@@ -106,9 +111,10 @@ function TableCellValue({ cell, row }: { cell: Cell; row: TableRow }) {
       </span>
     );
   }
+  // In a "no_cells" row it was the cells that failed, so each one gives its own reason.
   const why =
-    row.status === "unverified"
-      ? DISCARDED_ROW
+    row.status === "unverified" && row.reason !== "no_cells"
+      ? ROW_REJECTED[row.reason ?? "not_located"]
       : cell.status === "unverified"
         ? "The quote for this value is not in this row. Discarded."
         : "This value does not match the declared type. Discarded.";
@@ -294,8 +300,13 @@ function TableField({
             })}
             {discarded.map((row) => (
               <tr key={rowKey(cell.key, row.index)} data-discarded className="align-top">
-                <td className="p-0.5 text-center text-flag" title={DISCARDED_ROW}>
-                  <span className="sr-only">Discarded row</span>
+                <td
+                  className="p-0.5 text-center text-flag"
+                  title={ROW_REJECTED[row.reason ?? "not_located"]}
+                >
+                  <span className="sr-only">
+                    {ROW_REJECTED[row.reason ?? "not_located"]}
+                  </span>
                   <span className="block py-[5px]" aria-hidden="true">
                     ×
                   </span>

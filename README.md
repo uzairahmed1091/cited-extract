@@ -67,9 +67,19 @@ a value belongs to. `verifyTable()` (`lib/extract.ts`) adds three rules:
   "Postcards, 4 × 6, …" claims its "4" before the quantity "4" goes looking for one, and a
   unit price and an amount that are both "120.00" get a span each.
 
-A cell the row doesn't state is `null`. A row that can't be located is treated as invented:
-every value in it is discarded, the row is shown struck through, and it is left out of the
-copied JSON altogether, because a row of nulls would still claim the document lists one.
+A cell the row doesn't state is `null`. A whole row is discarded when:
+
+- its `row_quote` can't be located, so the row is treated as invented;
+- none of its cells can be verified; or
+- its `row_quote` covers more than 140 letters and digits that no verified cell cites. One
+  quote stretched over a whole table would let values from different rows pass as one. Only
+  uncited text counts, so a long description that wraps over many lines is fine if it's
+  cited.
+
+Every value in a discarded row is thrown out, and the row is shown struck through, with the
+reason on hover. It's left out of the copied JSON altogether, because a row of nulls would
+still claim the document lists one. It doesn't claim its text either, so it can't block a
+real row.
 
 ### What this does not prove
 
@@ -80,11 +90,13 @@ will pass it as `found`. Catching that needs an entailment check — a second mo
 scoring quote-against-value — which is a real cost increase for a demo that has to run
 unattended, so it isn't here.
 
-In a table, **where a row starts and ends is the model's word**. Its `row_quote` has to be
-in the document, but nothing checks that it covers exactly one row. If a `row_quote` spans
-several lines, cells from different lines can pass as one row. If it covers part of a line,
-one line can be split into several rows. And a row whose own text was located still counts
-as a row even if none of its cells could be verified.
+In a table, **where a row starts and ends is mostly the model's word**. The limit on uncited
+text stops a `row_quote` from covering a large table, but not a few short rows: two invoice
+lines in one quote leave only about 40 uncited letters and digits, fewer than many real
+rows. Values from those lines could still pass as one row. A `row_quote` that covers part of
+a line can also split that line into several rows. Claiming whole lines would prevent that,
+but it would reject real rows pasted on one line. The limit has a cost too: a real row with
+a very long description that isn't cited is discarded.
 
 The arithmetic checks under a table (quantity × unit price = amount, and amounts adding up
 to the subtotal) are display-only. They can point at a row worth a second look, but they

@@ -4,14 +4,18 @@ Define a schema, paste a document or drop in a PDF, get back typed and validated
 **every value carries a citation to the exact span it came from**, and **fields the
 document doesn't contain come back `null`** rather than a plausible guess.
 
+That includes tables. A table field returns one object per row the document lists, such as
+an invoice's line items, and **every cell has its own citation**. For a PDF, citations are
+drawn **on the page itself**.
+
 **[Live demo](https://cited-extract.vercel.app/)** · runs on `gpt-6-luna`,
 no sign-up. The preloaded sample documents are served from cache and cost nothing; running
 your own document needs your own OpenAI key, pasted into the field in the UI and used for
 that one request.
 
-![Extracting seven fields from a services agreement: each cited value highlights its source
-span in the document when clicked, and the field the contract never states comes back
-null](docs/demo.gif)
+![Extracting an invoice, line items included: clicking a cell lights up its box on the PDF
+page, clicking a box on the page pins its row, and the SKU and PO number the invoice never
+states come back null](docs/demo.gif)
 
 ## Why this exists
 
@@ -45,6 +49,28 @@ UI. Four statuses, four distinct renderings:
 | `unverified` | value arrived with a citation that isn't in the document. Discarded. |
 | `invalid` | value failed its declared type. Discarded. |
 
+### Tables: the same guarantees, per cell
+
+A quote that exists *somewhere* in the document isn't enough for a table. Every row of an
+invoice has an amount in it, so "the quote is in the document" says nothing about which row
+a value belongs to. `verifyTable()` (`lib/extract.ts`) adds three rules:
+
+- **Row scoping.** The model returns a `row_quote` for each row, and rows are located
+  first. Each one claims its stretch of the document, so no text can back two rows. A
+  cell's quote then has to be found *inside its own row*. A real number quoted from the row
+  above is discarded.
+- **The boundary rule.** Inside a row, quotes as short as one character are allowed, because
+  a quantity of "6" is real. In exchange, short and numeric quotes can't touch a letter or a
+  digit on either side, so "4" never matches inside "46.75". Punctuation alone is never
+  evidence.
+- **Longest first.** Cells are placed longest quote first, and no two can share characters.
+  "Postcards, 4 × 6, …" claims its "4" before the quantity "4" goes looking for one, and a
+  unit price and an amount that are both "120.00" get a span each.
+
+A cell the row doesn't state is `null`. A row that can't be located is treated as invented:
+every value in it is discarded, the row is shown struck through, and it is left out of the
+copied JSON altogether, because a row of nulls would still claim the document lists one.
+
 ### What this does not prove
 
 Span verification proves a quote **exists** in the source. It does not prove the quote
@@ -53,6 +79,16 @@ the wind deductible line produces a wrong value with a real citation, and this p
 will pass it as `found`. Catching that needs an entailment check — a second model call
 scoring quote-against-value — which is a real cost increase for a demo that has to run
 unattended, so it isn't here.
+
+In a table, **where a row starts and ends is the model's word**. Its `row_quote` has to be
+in the document, but nothing checks that it covers exactly one row. If a `row_quote` spans
+several lines, cells from different lines can pass as one row. If it covers part of a line,
+one line can be split into several rows. And a row whose own text was located still counts
+as a row even if none of its cells could be verified.
+
+The arithmetic checks under a table (quantity × unit price = amount, and amounts adding up
+to the subtotal) are display-only. They can point at a row worth a second look, but they
+never change a status: a document can be wrong and still be quoted correctly.
 
 What verification does buy is the elimination of the *silent* failure: a fabricated value
 attached to a fabricated quote, which is the common case, cannot survive. The sample
@@ -66,6 +102,10 @@ lib/schema.ts     FieldSpec[] -> (a) JSON Schema for OpenAI strict mode
                                  (b) Zod validators for response + export
 lib/locate.ts     quote -> character span, with normalization + offset mapping
 lib/extract.ts    prompt, model call, per-cell validation and citation verification
+lib/citations.ts  footnote numbers, highlight states and labels, shared by every view
+lib/checks.ts     display-only arithmetic under a table
+lib/pdf.ts        PDF -> text, recording where each piece of it sits on its page
+lib/page-boxes.ts verified span -> rectangles on the page
 lib/runs.ts       Supabase persistence, doubling as the content-addressed cache
 lib/ratelimit.ts  Upstash sliding window, in-memory fallback for local dev
 lib/budget.ts     site-wide daily spend ceiling on the shared key
@@ -88,7 +128,10 @@ This is a public demo on someone's personal OpenAI key, so cost is a design cons
 rather than an afterthought.
 
 - `gpt-6-luna` at reasoning effort `none` pinned on the demo path; model choice only unlocks with your own key.
-- Documents capped at 60k chars, schemas at 25 fields, output at `256 + 150/field` tokens.
+- Documents capped at 60k chars, and schemas at 25 fields, of which 2 can be tables of up
+  to 8 columns. Output is capped at `256 + 150/field` tokens, up to 4,096. Each table adds
+  a 30-row budget and raises that ceiling to 8,192. At most 50 rows are kept per table, and
+  the UI says how many were dropped.
 - Runs are content-addressed by `sha256(PROMPT_VERSION, model, text, canonical schema)`.
   Preloaded samples warm their own cache on first visit; bumping `PROMPT_VERSION`
   invalidates everything.
@@ -117,9 +160,19 @@ Page views use Vercel's cookieless analytics.
 ## PDFs
 
 A PDF is read in the browser (`lib/pdf.ts`, on pdf.js) and becomes the same plain string a
-paste would be. The file itself is never uploaded — only its text is posted, and it lands
-in the editor first, so you can see exactly what the model will be given. Citations
-highlight in that extracted text, not on a rendering of the page.
+paste would be. The file itself is never uploaded — only its text is posted, and the
+**Text** view shows it before you run anything, so you can see exactly what the model will
+be given.
+
+The **Page** view draws the PDF and puts a box over everything that was cited. It's the
+default on desktop. Phones start on Text, because a full page at that width is too small to
+read. The boxes need no model call and no second search: while the text is being put
+together, `pageToText()` records where each piece of it was drawn, so a verified span maps
+straight to a place on the page. Editing the text breaks that link, so the Page view goes
+away rather than point at the wrong spot.
+
+- **Boxes are close, not exact.** pdf.js gives a width per run of text, not per character.
+  When a citation covers part of a run, its box takes that share of the width.
 
 - **Text layer only.** A scan is a picture of a page. It is refused with a message saying
   so, rather than returned as an empty document that reports every field as not found.
@@ -136,7 +189,12 @@ highlight in that extracted text, not on a rendering of the page.
 npm install
 cp .env.example .env.local   # OPENAI_API_KEY at minimum
 npm run dev
+npm test                     # no keys or network needed
 ```
+
+The invoice sample is a PDF made from `scripts/sample-pdfs/`. After changing it, run
+`npm run make:samples` and paste the text it prints into `lib/samples.ts`. A test fails if
+the two differ, because the cache key hashes that text.
 
 Supabase and Upstash are both optional locally — without them, caching is skipped, the
 rate limiter falls back to per-instance memory, and so does the spend counter. Deploy with
@@ -155,12 +213,13 @@ pdf.js · Supabase · Upstash · Vercel
 
 Honest list, rather than a roadmap that ages badly:
 
-- **OCR, and highlights on the page itself.** PDFs are read from their text layer and cited
-  in the extracted text. Scanned PDFs are refused, and nothing is drawn on a rendering of
-  the original page.
-- **File export.** The Result tab shows the JSON and copies it to the clipboard; there is
-  no JSON or CSV download. `buildOutputSchema` exists and is unused.
-- **Entailment checking.** See *What this does not prove* above.
+- **OCR.** PDFs are read from their text layer. Scanned PDFs are refused.
+- **File export.** The Result tab shows the JSON with its citations and copies the plain
+  values to the clipboard; there is no JSON, CSV or Excel download. `buildOutputSchema`
+  is only used by the tests.
+- **Batch uploads.** One document at a time.
+- **A verifier pass.** No second model call checks that a quote supports its value. See
+  *What this does not prove* above.
 
 ## Author
 

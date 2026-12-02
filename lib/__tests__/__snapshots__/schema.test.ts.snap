@@ -1,0 +1,142 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildResponseFormat > matches the snapshot for a schema with a table 1`] = `
+{
+  "json_schema": {
+    "name": "extraction",
+    "schema": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "additionalProperties": false,
+          "properties": {
+            "line_items": {
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "description": "line_items — The billed line items. — One entry per row the document lists, in document order. Use null if the document does not state this.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cells": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "quote": {
+                                "description": "The exact contiguous substring of the document that supports \`value\`, copied character for character. Must be null if and only if \`value\` is null.",
+                                "type": [
+                                  "string",
+                                  "null",
+                                ],
+                              },
+                              "value": {
+                                "description": "description — What was billed. — Plain text as it appears in the document. Use null if the document does not state this.",
+                                "type": [
+                                  "string",
+                                  "null",
+                                ],
+                              },
+                            },
+                            "required": [
+                              "value",
+                              "quote",
+                            ],
+                            "type": "object",
+                          },
+                          "quantity": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "quote": {
+                                "description": "The exact contiguous substring of the document that supports \`value\`, copied character for character. Must be null if and only if \`value\` is null.",
+                                "type": [
+                                  "string",
+                                  "null",
+                                ],
+                              },
+                              "value": {
+                                "description": "quantity — Units billed. — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
+                                "type": [
+                                  "number",
+                                  "null",
+                                ],
+                              },
+                            },
+                            "required": [
+                              "value",
+                              "quote",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "description",
+                          "quantity",
+                        ],
+                        "type": "object",
+                      },
+                      "row_quote": {
+                        "description": "The shortest contiguous substring of the document that contains this whole row, copied character for character. Every cell quote in the row must be a substring of it.",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "row_quote",
+                      "cells",
+                    ],
+                    "type": "object",
+                  },
+                  "type": [
+                    "array",
+                    "null",
+                  ],
+                },
+              },
+              "required": [
+                "rows",
+              ],
+              "type": "object",
+            },
+            "subtotal": {
+              "additionalProperties": false,
+              "properties": {
+                "quote": {
+                  "description": "The exact contiguous substring of the document that supports \`value\`, copied character for character. Must be null if and only if \`value\` is null.",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "value": {
+                  "description": "subtotal — The sum of the line items, before shipping. — A number only — no currency symbols, thousands separators, or units. Use null if the document does not state this.",
+                  "type": [
+                    "number",
+                    "null",
+                  ],
+                },
+              },
+              "required": [
+                "value",
+                "quote",
+              ],
+              "type": "object",
+            },
+          },
+          "required": [
+            "subtotal",
+            "line_items",
+          ],
+          "type": "object",
+        },
+      },
+      "required": [
+        "fields",
+      ],
+      "type": "object",
+    },
+    "strict": true,
+  },
+  "type": "json_schema",
+}
+`;

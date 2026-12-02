@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "make:samples": "node scripts/make-sample-pdf.mjs",
     "record:demo": "node --env-file-if-exists=.env.local scripts/record-demo.mjs"
   },
   "dependencies": {
@@ -35,6 +37,8 @@
     "playwright": "^1.63.0",
     "supabase": "^2.115.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
   }
 }

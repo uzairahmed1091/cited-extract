@@ -149,7 +149,7 @@ export async function logEvent(event: {
 }
 
 /**
- * The cheapest real query there is, for the keep-alive cron. Supabase pauses a free project
+ * The cheapest real query there is, for the keep-alive schedule. Supabase pauses a free project
  * after about a week without activity, and this one is only queried when someone extracts.
  *
  * Unlike the functions above, this one reports failure. Everywhere else a missing database

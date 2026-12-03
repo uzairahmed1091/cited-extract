@@ -147,3 +147,22 @@ export async function logEvent(event: {
   });
   if (error) console.error("logEvent failed", error.message);
 }
+
+/**
+ * The cheapest real query there is, for the keep-alive cron. Supabase pauses a free project
+ * after about a week without activity, and this one is only queried when someone extracts.
+ *
+ * Unlike the functions above, this one reports failure. Everywhere else a missing database
+ * degrades to "no cache", which is right for a visitor and would hide a paused project.
+ */
+export async function pingDatabase(): Promise<"ok" | "not_configured" | "failed"> {
+  const db = supabase();
+  if (!db) return "not_configured";
+
+  const { error } = await db.from("extraction_runs").select("id").limit(1);
+  if (error) {
+    console.error("pingDatabase failed", error.message);
+    return "failed";
+  }
+  return "ok";
+}

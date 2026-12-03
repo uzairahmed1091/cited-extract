@@ -159,10 +159,10 @@ rather than an afterthought.
 - Bring-your-own keys skip the limiter and the budget entirely, arrive in a header, are
   used once, and are never logged or persisted.
 - Stored runs prune after 30 days; sample runs are exempt so the cache stays warm.
-- A daily Vercel cron (`vercel.json`) calls `/api/keep-alive`, which reads one row, because
+- A daily Vercel schedule (`vercel.json`) calls `/api/keep-alive`, which reads one row, because
   Supabase pauses a free project that sits idle. A paused project would not break the app,
   only silently lose the cache, so the route answers with an error status when the read fails.
-  Set `CRON_SECRET` to stop anyone else calling it.
+  Set `CRON_SECRET` to stop anyone else calling it. (Vercel kept the name from Cron Jobs.)
 
 **Document text is deliberately not persisted.** The client already holds it and sends it
 back for re-render, so there is nothing to reconstruct server-side and one less pile of
